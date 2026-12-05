@@ -38,6 +38,8 @@
     <Content Include="fonts/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../PixelThumbs.Shell/bin/$(Configuration)/$(TargetFramework)/PixelThumbs.Shell.dll;../PixelThumbs.Shell/bin/$(Configuration)/$(TargetFramework)/PixelThumbs.Shell.runtimeconfig.json;../PixelThumbs.Shell/bin/$(Configuration)/$(TargetFramework)/PixelThumbs.Shell.deps.json"
              Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Watch Include="@(Page);@(Resource);@(Content);app.manifest;pixelthumbs.ico;../../Directory.Build.props;../../NuGet.Config"
+           Exclude="../PixelThumbs.Shell/bin/**/*" />
   </ItemGroup>
   <Target Name="CheckBundledF3d" BeforeTargets="PrepareForPublish">
     <Error Condition="!Exists('$(BundledF3dDirectory)/bin/f3d.exe') Or !Exists('$(BundledF3dDirectory)/bin/f3d.dll') Or !Exists('$(BundledF3dDirectory)/bin/osmesa.dll')"

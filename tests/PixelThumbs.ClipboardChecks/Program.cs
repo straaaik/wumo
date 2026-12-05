@@ -57,6 +57,18 @@ static ClipboardItem Item(ClipboardKind kind, string key, int bytes = 16) =>
 
 static void CheckShelfMotion()
 {
+    int openDuration = ShelfMotion.Duration(opening: true);
+    var beforeReverse = ShelfMotion.Travel(0, 1, 1d / openDuration, openDuration / 2d, openDuration);
+    int closeDuration = Math.Max(70, ShelfMotion.Duration(opening: false) / 2);
+    var reversal = ShelfMotion.Travel(beforeReverse.Progress, 0, beforeReverse.Velocity, 0, closeDuration);
+    var turning = ShelfMotion.Travel(beforeReverse.Progress, 0, beforeReverse.Velocity, 12, closeDuration);
+    var returning = ShelfMotion.Travel(beforeReverse.Progress, 0, beforeReverse.Velocity, 55, closeDuration);
+    Require(Math.Abs(reversal.Progress - beforeReverse.Progress) < 1e-9 &&
+        Math.Abs(reversal.Velocity - beforeReverse.Velocity) < 1e-9 &&
+        turning.Progress > reversal.Progress && returning.Velocity < 0 &&
+        ShelfMotion.Travel(beforeReverse.Progress, 0, beforeReverse.Velocity, closeDuration, closeDuration) == (0d, 0d),
+        "interrupted shelf motion preserves position and velocity before turning and settling");
+
     foreach (var edge in Enum.GetValues<ClipboardEdge>())
     {
         var layout = ShelfMotion.Layout;
@@ -66,38 +78,85 @@ static void CheckShelfMotion()
         Require(horizontal ? width > height : height > width, "layout follows the screen edge");
         var closed = ShelfMotion.Frame(width, height, edge, 0);
         var copied = ShelfMotion.Frame(width, height, edge, 0, 1);
+        var copyPeak = ShelfMotion.Frame(width, height, edge, 0, ShelfMotion.CopyAmplitude(163, 0));
         var opened = ShelfMotion.Frame(width, height, edge, 1);
         Require((horizontal ? closed.Bounds.Height : closed.Bounds.Width) == 12 &&
-            (horizontal ? copied.Bounds.Height : copied.Bounds.Width) == 21 &&
-            (horizontal ? copied.Bounds.Width : copied.Bounds.Height) == 94 &&
-            closed.Opacity == 0 && copied.Opacity == 0 &&
-            opened.Bounds.Width == width && opened.Bounds.Height == height && opened.Opacity == 1,
-            "the copy pulse only slightly grows the tab and leaves the panel closed");
+            (horizontal ? copied.Bounds.Height : copied.Bounds.Width) == 29 &&
+            (horizontal ? copied.Bounds.Width : copied.Bounds.Height) == 104 &&
+            copyPeak.Bounds.Width > copied.Bounds.Width && copyPeak.Bounds.Height > copied.Bounds.Height &&
+            closed.ToolbarOpacity == 0 && closed.BodyOpacity == 0 && copied.ToolbarOpacity == 0 &&
+            opened.Bounds.Width == width && opened.Bounds.Height == height &&
+            opened.ToolbarOpacity == 1 && opened.BodyOpacity == 1 &&
+            opened.ToolbarOffset.Length == 0 && opened.BodyOffset.Length == 0,
+            "the copy pulse overshoots its resting size and leaves the panel closed");
         Require(ShelfMotion.Frame(width, height, edge, 1, 1) == opened, "the copy pulse does not resize an open panel");
+        var drop = ShelfMotion.Frame(width, height, edge, .25);
+        var release = ShelfMotion.Frame(width, height, edge, .55);
+        var rebound = ShelfMotion.Frame(width, height, edge, .83);
+        double depth = horizontal ? height : width;
+        double reboundDepth = horizontal ? rebound.Bounds.Height : rebound.Bounds.Width;
+        Require((horizontal ? drop.Bounds.Width : drop.Bounds.Height) == 78 &&
+            (horizontal ? drop.Bounds.Height : drop.Bounds.Width) < depth * .25 &&
+            drop.Contour.SideInset < drop.Contour.Shoulder / 2 &&
+            (horizontal ? release.Bounds.Height : release.Bounds.Width) > depth * .7 &&
+            rebound.Contour.SideInset < opened.Contour.SideInset &&
+            depth - reboundDepth is > 0 and <= 5,
+            "a narrow drop pulls out, widens quickly and settles from a small overshoot");
+        var growing = ShelfMotion.Frame(width, height, edge, .5);
+        var toolbar = ShelfMotion.Frame(width, height, edge, .7);
+        var body = ShelfMotion.Frame(width, height, edge, .83);
+        Require(growing.Bounds != closed.Bounds && growing.ToolbarOpacity == 0 &&
+            toolbar.ToolbarOpacity > 0 && toolbar.BodyOpacity == 0 &&
+            body.ToolbarOpacity > body.BodyOpacity && body.BodyOpacity > 0 &&
+            toolbar.ToolbarOffset.Length < growing.ToolbarOffset.Length &&
+            body.BodyOffset.Length < toolbar.BodyOffset.Length,
+            "the shape grows first, then the toolbar and cards enter from the screen edge");
         CheckPosition(copied);
+        CheckPosition(copyPeak);
         for (int tick = 0; tick <= 20; tick++)
             CheckPosition(ShelfMotion.Frame(width, height, edge, tick / 20d));
 
         void CheckPosition(ShelfFrame frame)
         {
+            var (bounds, shoulder, shoulderDepth, _, _, _) = frame.Contour;
             var anchored = edge switch
             {
-                ClipboardEdge.Top => frame.Bounds.Top,
-                ClipboardEdge.Bottom => frame.Bounds.Bottom - height,
-                ClipboardEdge.Left => frame.Bounds.Left,
-                _ => frame.Bounds.Right - width
+                ClipboardEdge.Top => bounds.Top,
+                ClipboardEdge.Bottom => bounds.Bottom - height,
+                ClipboardEdge.Left => bounds.Left,
+                _ => bounds.Right - width
             };
-            double center = horizontal ? frame.Bounds.Left + frame.Bounds.Right - width :
-                frame.Bounds.Top + frame.Bounds.Bottom - height;
-            Require(Math.Abs(anchored) < .001 && Math.Abs(center) < .001 && frame.Bounds.Left >= -.001 &&
-                frame.Bounds.Top >= -.001 && frame.Bounds.Right <= width + .001 && frame.Bounds.Bottom <= height + .001,
-                "the bubble stays centered, anchored and inside the working bounds");
+            double center = horizontal ? bounds.Left + bounds.Right - width : bounds.Top + bounds.Bottom - height;
+            Require(Math.Abs(anchored) < .001 && Math.Abs(center) < .001 && bounds.Left >= -.001 &&
+                bounds.Top >= -.001 && bounds.Right <= width + .001 && bounds.Bottom <= height + .001,
+                "the notch stays centered, anchored and inside the working bounds");
+
+            var clip = ShelfMotion.CreateClip(frame.Contour, edge);
+            double span = horizontal ? bounds.Width : bounds.Height;
+            double contourDepth = horizontal ? bounds.Height : bounds.Width;
+            Require(HasShoulder(shoulder * .55) && HasShoulder(span - shoulder * .55) &&
+                clip.FillContains(At(span / 2, contourDepth / 2)), "the contour flares into the screen edge at both ends");
+            var pen = new System.Windows.Media.Pen(System.Windows.Media.Brushes.Black, 1);
+            Require(!clip.StrokeContains(pen, At(span / 2, 0)) && clip.StrokeContains(pen, At(span / 2, contourDepth)),
+                "the outline is open along the screen edge and visible along the lip");
+
+            bool HasShoulder(double along) => clip.FillContains(At(along, shoulderDepth * .08)) &&
+                !clip.FillContains(At(along, shoulderDepth));
+
+            System.Windows.Point At(double along, double inward) => edge switch
+            {
+                ClipboardEdge.Top => new(bounds.Left + along, bounds.Top + inward),
+                ClipboardEdge.Bottom => new(bounds.Left + along, bounds.Bottom - inward),
+                ClipboardEdge.Left => new(bounds.Left + inward, bounds.Top + along),
+                _ => new(bounds.Right - inward, bounds.Top + along)
+            };
         }
     }
-    Require(ShelfMotion.CopyAmplitude(0, 0) == 0 && ShelfMotion.CopyAmplitude(300, 0) == 1 &&
+    Require(ShelfMotion.CopyAmplitude(0, 0) == 0 && ShelfMotion.CopyAmplitude(163, 0) > 1 &&
+        ShelfMotion.CopyAmplitude(300, 0) == 1 &&
         ShelfMotion.CopyAmplitude(ShelfMotion.CopyDuration, 0) == 0 &&
         ShelfMotion.CopyAmplitude(0, .5) == .5, "copy feedback has a finite pulse and smoothly extends for consecutive copies");
-    Console.WriteLine("The centered showcase bubble and copy pulse stay anchored on all four edges.");
+    Console.WriteLine("The notch, open outline and copy pulse stay anchored on all four edges.");
 }
 
 static void Require(bool success, string name)

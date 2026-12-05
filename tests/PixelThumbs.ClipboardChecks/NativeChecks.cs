@@ -144,7 +144,7 @@ internal static class NativeChecks
 
     private static async Task CheckNative(Control dispatcher, nint owner, HistoryWidget widget, ClipboardHistoryOptions enabled)
     {
-        CheckSettings(enabled);
+        await CheckSettings(enabled);
         var shelf = Shelf()!;
         nint handle = PanelPlacement.Handle(shelf);
         Require(handle != 0 && shelf.IsVisible && !shelf.IsExpanded && shelf.AllowDrop,
@@ -155,15 +155,23 @@ internal static class NativeChecks
         strip.CopyPixels(new Int32Rect(10, 20, 1, 1), pixel, 4, 0);
         Require(pixel[3] == 0, "the invisible part of the collapsed shelf is transparent");
         strip.CopyPixels(new Int32Rect(strip.PixelWidth - 6, strip.PixelHeight / 2, 1, 1), pixel, 4, 0);
-        Require(pixel.AsSpan().SequenceEqual(new byte[] { 10, 10, 10, 255 }), "the strip uses the exact Wumo background");
+        var canvasColor = ((SolidColorBrush)shelf.FindResource("Canvas")).Color;
+        Require(pixel.AsSpan().SequenceEqual(new byte[] { canvasColor.B, canvasColor.G, canvasColor.R, canvasColor.A }),
+            "the strip uses the shared Wumo background");
+        strip.CopyPixels(new Int32Rect(strip.PixelWidth - 1, strip.PixelHeight / 2, 1, 1), pixel, 4, 0);
+        Require(pixel.AsSpan().SequenceEqual(new byte[] { canvasColor.B, canvasColor.G, canvasColor.R, canvasColor.A }),
+            "the attached edge has no visible outline");
         Set(owner, (Unicode, Encoding.Unicode.GetBytes("plain\0")));
         var tabCopied = (FrameworkElement)shelf.FindName("TabCopied");
-        var silhouette = (RectangleGeometry)((FrameworkElement)shelf.Content).Clip;
-        await Until(() => tabCopied.Opacity > .9);
-        Require(!shelf.IsExpanded && silhouette.Rect.Width > 19 &&
-            Math.Abs(silhouette.Rect.Top + silhouette.Rect.Bottom - shelf.Height) < .01,
-            "a real clipboard capture grows the centered tab and shows a checkmark without opening");
-        await Until(() => tabCopied.Opacity == 0 && silhouette.Rect.Width == 12);
+        var root = (FrameworkElement)shelf.Content;
+        await Until(() => tabCopied.Opacity > .9 && root.Clip.Bounds.Width >= 28);
+        var silhouette = root.Clip.Bounds;
+        Require(!shelf.IsExpanded && tabCopied.ActualWidth >= 20 &&
+            Math.Abs(silhouette.Top + silhouette.Bottom - shelf.Height) < .01,
+            "a real clipboard capture grows the centered tab and shows a larger badge without opening");
+        if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } copyPath)
+            SaveShelf(shelf, copyPath, "copied");
+        await Until(() => tabCopied.Opacity == 0 && Math.Abs(root.Clip.Bounds.Width - 12) < .01);
         shelf.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
         {
             RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent
@@ -185,7 +193,9 @@ internal static class NativeChecks
         Require(Rows(shelf).Items.Count == 1 && count.Text == "1", "link filter and category count");
         search.Text = "missing";
         await Until(() => Rows(shelf).Items.Count == 0);
-        Require(count.Text == "1", "search does not replace the category total");
+        Require(count.Text == "1" &&
+            shelf.FindName("Empty") is System.Windows.Controls.TextBlock { Text: "Ничего не найдено", IsVisible: true },
+            "an unmatched search shows a distinct empty state and keeps the category total");
         search.Text = "PAGE";
         await Until(() => Rows(shelf).Items.Count == 1);
         categories.SelectedIndex = (int)ShelfFilter.All;
@@ -311,6 +321,16 @@ internal static class NativeChecks
         {
             widget.Configure(enabled with { Edge = edge });
             shelf.Preview();
+            if (edge == ClipboardEdge.Right && UiMotion.Enabled &&
+                Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } openingPath)
+            {
+                await Until(() => shelf.Expansion >= .22);
+                if (shelf.Expansion < .38)
+                    SaveShelf(shelf, openingPath, "drop");
+                await Until(() => shelf.Expansion >= .73);
+                if (shelf.Expansion < 1)
+                    SaveShelf(shelf, openingPath, "opening");
+            }
             await Until(() => shelf.Expansion == 1);
             shelf.UpdateLayout();
             var scroller = Rows(shelf);
@@ -324,41 +344,248 @@ internal static class NativeChecks
             Require(PanelPlacement.Handle(shelf) == handle && (horizontal ? shelf.Width > shelf.Height : shelf.Height > shelf.Width) &&
                 scrollsHorizontally == horizontal,
                 "edge sets direction on the same window");
+            if (horizontal)
+            {
+                var viewer = FindVisual<System.Windows.Controls.ScrollViewer>(scroller)!;
+                var rail = (System.Windows.Controls.Primitives.ScrollBar)viewer.Template.FindName("PART_HorizontalScrollBar", viewer);
+                var thumb = (System.Windows.Controls.Primitives.Thumb)rail.Template.FindName("thumb", rail);
+                var ink = (FrameworkElement)thumb.Template.FindName("ink", thumb);
+                Require(viewer.ScrollableWidth > 0 && rail.IsVisible && rail.ActualWidth > 200 &&
+                    ink.ActualWidth > 18 && ink.ActualHeight is > 0 and <= 5,
+                    $"the scrollbar at {edge} uses a full-width track and a slim horizontal thumb");
+                viewer.ScrollToHorizontalOffset(viewer.ScrollableWidth);
+                await Until(() => viewer.HorizontalOffset > 0);
+                viewer.ScrollToHorizontalOffset(0);
+                await Until(() => viewer.HorizontalOffset == 0);
+                if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } scrollPath)
+                    SaveShelf(shelf, scrollPath, $"scroll-{edge.ToString().ToLowerInvariant()}");
+            }
             Require(horizontal ? Math.Abs(origin.X + shelf.Width * scale / 2 - (work.Left + work.Width / 2d)) <= 1 :
                 Math.Abs(origin.Y + shelf.Height * scale / 2 - (work.Top + work.Height / 2d)) <= 1,
                 "the shelf window is centered on its monitor");
-            var field = (FrameworkElement)shelf.FindName("SearchSlot");
+            Require(edge switch
+            {
+                ClipboardEdge.Top => origin.Y == work.Top,
+                ClipboardEdge.Bottom => origin.Y + (int)Math.Ceiling(shelf.Height * scale) == work.Bottom,
+                ClipboardEdge.Left => origin.X == work.Left,
+                _ => origin.X + (int)Math.Ceiling(shelf.Width * scale) == work.Right
+            }, "the notch sits flush with its screen edge");
             var filters = (System.Windows.Controls.ListBox)shelf.FindName("Categories");
-            var toolbar = (FrameworkElement)shelf.FindName("Toolbar");
-            Require(Math.Abs(field.TranslatePoint(new System.Windows.Point(field.ActualWidth / 2, 0), toolbar).X -
-                toolbar.ActualWidth / 2) <= 1 && filters.Items.Count == 6 &&
+            var categoryBar = (FrameworkElement)shelf.FindName("CategoryBar");
+            CheckToolbar(shelf, filters, categoryBar);
+            Require(filters.Items.Count == 6 &&
                 filters.ItemContainerGenerator.ContainerFromIndex(3) is System.Windows.Controls.ListBoxItem
-                { ToolTip: "Изображения" }, "search is centered and all icon filters are labelled");
+                { ToolTip: "Изображения" }, "all six icon filters are labelled");
+            if (edge == ClipboardEdge.Right)
+                CheckToolbarAtScaledDpi(shelf, filters, categoryBar);
+            var content = (FrameworkElement)shelf.FindName("CategoryContent");
+            filters.SelectedIndex = (int)ShelfFilter.Files;
+            var folder = GetCategoryIcon(filters, ShelfFilter.Files);
+            await Until(() => folder.Selected);
+            Require(folder.ActualWidth >= 28, "the folder uses the larger, highlighted artwork");
+            if (edge == ClipboardEdge.Right && UiMotion.Enabled)
+            {
+                await Until(() => folder.Motion > .25);
+                await Until(() => folder.Motion == 0);
+                if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } rightPreview)
+                    SaveShelf(shelf, rightPreview, "right");
+                await CheckHoverArtwork(shelf, filters);
+            }
+            var selected = (FrameworkElement)filters.ItemContainerGenerator.ContainerFromIndex(filters.SelectedIndex);
+            await Until(() => ShelfCategoryPanel.GetExpansion(selected) == 1 && content.Opacity == 1);
+            if (edge == ClipboardEdge.Right)
+                await CheckCategoryLabels(shelf, filters);
             if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } path)
             {
-                var png = new PngBitmapEncoder();
-                png.Frames.Add(BitmapFrame.Create(RenderShelf(shelf)));
-                using var file = File.Create(Path.Combine(Path.GetDirectoryName(path)!, $"wumo-shelf-{edge.ToString().ToLowerInvariant()}.png"));
-                png.Save(file);
+                shelf.UpdateLayout();
+                SaveShelf(shelf, path, edge.ToString().ToLowerInvariant());
             }
-            ((System.Windows.Controls.Button)shelf.FindName("CloseShelf")).RaiseEvent(
-                new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Require(shelf.FindName("CloseShelf") is null, "the shelf has no manual collapse button");
+            LeaveShelf();
+            if (edge == ClipboardEdge.Right && UiMotion.Enabled)
+            {
+                await Until(() => !shelf.IsExpanded && shelf.Expansion is > .2 and < .75);
+                double closingFrame = shelf.Expansion;
+                shelf.Open();
+                Require(shelf.Expansion == closingFrame, "reopening retargets from the current contour");
+                await Until(() => shelf.Expansion == 1);
+                LeaveShelf();
+            }
             await Until(() => !shelf.IsExpanded && shelf.Expansion == 0 && shelf.IsVisible);
+            if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } closedPath)
+                SaveShelf(shelf, closedPath, $"closed-{edge.ToString().ToLowerInvariant()}");
+            filters.SelectedIndex = (int)ShelfFilter.All;
         }
         shelf.Open();
         await Until(() => shelf.Expansion == 1);
-        Console.WriteLine("Centered showcase, icon filters and the same shelf HWND verified across all four edges.");
+        Console.WriteLine("Search, categories, count and clear share one row at all four edges.");
+
+        void LeaveShelf() => shelf.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+        {
+            RoutedEvent = System.Windows.Input.Mouse.MouseLeaveEvent
+        });
     }
 
-    private static RenderTargetBitmap RenderShelf(ClipboardShelf shelf)
+    private static void CheckToolbar(ClipboardShelf shelf, System.Windows.Controls.ListBox filters, FrameworkElement categoryBar)
     {
-        var panel = (FrameworkElement)shelf.Content;
-        var snapshot = new RenderTargetBitmap((int)Math.Ceiling(panel.ActualWidth), (int)Math.Ceiling(panel.ActualHeight),
+        var toolbar = (FrameworkElement)shelf.FindName("Toolbar");
+        var field = (FrameworkElement)shelf.FindName("SearchSlot");
+        var actions = (FrameworkElement)shelf.FindName("ToolbarActions");
+        var count = (FrameworkElement)shelf.FindName("CategoryCount");
+        var clear = (FrameworkElement)shelf.FindName("ClearShelf");
+        var searchPosition = field.TranslatePoint(new System.Windows.Point(0, field.ActualHeight / 2), toolbar);
+        var categoryPosition = categoryBar.TranslatePoint(
+            new System.Windows.Point(categoryBar.ActualWidth / 2, categoryBar.ActualHeight - ShelfCategoryPanel.CompactHeight / 2), toolbar);
+        var countPosition = count.TranslatePoint(new System.Windows.Point(0, count.ActualHeight / 2), toolbar);
+        var clearPosition = clear.TranslatePoint(new System.Windows.Point(clear.ActualWidth, clear.ActualHeight / 2), toolbar);
+        Require(field.ActualWidth > 0 && Math.Abs(searchPosition.X) <= 1 &&
+            Math.Abs(clearPosition.X - toolbar.ActualWidth) <= 1.5 &&
+            Math.Abs(searchPosition.Y - categoryPosition.Y) <= 1.5 &&
+            Math.Abs(searchPosition.Y - countPosition.Y) <= 1.5 &&
+            Math.Abs(searchPosition.Y - clearPosition.Y) <= 1.5, "all toolbar controls share a vertical center");
+        Require(Math.Abs(categoryPosition.X - toolbar.ActualWidth / 2) <= 1.5, "category bar is horizontally centered");
+        Require(searchPosition.X + field.ActualWidth <= categoryPosition.X - categoryBar.ActualWidth / 2 &&
+            categoryPosition.X + categoryBar.ActualWidth / 2 <= actions.TranslatePoint(new System.Windows.Point(), toolbar).X,
+            "search, categories and actions do not overlap");
+
+        double nextLeft = 0;
+        double? compactWidth = null;
+        for (int i = 0; i < filters.Items.Count; i++)
+        {
+            var item = (System.Windows.Controls.ListBoxItem)filters.ItemContainerGenerator.ContainerFromIndex(i);
+            var bottomLeft = item.TranslatePoint(new System.Windows.Point(0, item.ActualHeight), filters);
+            Require(Math.Abs(bottomLeft.X - nextLeft) <= 1.5 && Math.Abs(bottomLeft.Y - filters.ActualHeight) <= 1 &&
+                Math.Abs(item.ActualHeight - (item.IsSelected ? ShelfCategoryPanel.ExpandedHeight : ShelfCategoryPanel.CompactHeight)) <= 1,
+                "the selected button expands up and the categories remain side by side");
+            if (!item.IsSelected)
+            {
+                compactWidth ??= item.ActualWidth;
+                Require(Math.Abs(item.ActualWidth - compactWidth.Value) <= 1.5, "compact category buttons share a width");
+            }
+            nextLeft = bottomLeft.X + item.ActualWidth;
+
+            var artwork = GetCategoryIcon(filters, (ShelfFilter)i);
+            var artworkCenter = artwork.TranslatePoint(new System.Windows.Point(artwork.ActualWidth / 2, artwork.ActualHeight / 2), toolbar);
+            double itemCenter = item.TranslatePoint(new System.Windows.Point(item.ActualWidth / 2, 0), toolbar).X;
+            Require(Math.Abs(artworkCenter.X - itemCenter) <= 1.5 && Math.Abs(artworkCenter.Y - searchPosition.Y) <= 1.5,
+                "icons share the search field's centerline");
+        }
+        Require(Math.Abs(nextLeft - filters.ActualWidth) <= 1.5, "the category buttons fill their row");
+    }
+
+    private static async Task CheckCategoryLabels(ClipboardShelf shelf, System.Windows.Controls.ListBox filters)
+    {
+        shelf.UpdateLayout();
+        int previous = filters.SelectedIndex;
+        var first = (FrameworkElement)filters.ItemContainerGenerator.ContainerFromIndex(previous);
+        double selectedWidth = first.ActualWidth;
+        for (int i = 0; i < filters.Items.Count; i++)
+        {
+            var item = (System.Windows.Controls.ListBoxItem)filters.ItemContainerGenerator.ContainerFromIndex(i);
+            var label = FindVisual<System.Windows.Controls.TextBlock>(item)!;
+            filters.SelectedIndex = i;
+            await Until(() => label.Opacity == 1 && Math.Abs(item.ActualHeight - ShelfCategoryPanel.ExpandedHeight) <= 1);
+            Require(Math.Abs(item.ActualWidth - selectedWidth) <= 1 && label.Text == item.ToolTip as string,
+                "the selected label matches its category and uses the same width for every name");
+            label.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            Require(label.DesiredSize.Width <= label.ActualWidth + label.Margin.Left + label.Margin.Right + 1,
+                "the selected category name fits without trimming");
+            if (i == (int)ShelfFilter.Images && Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } path)
+            {
+                shelf.UpdateLayout();
+                SaveShelf(shelf, path, "category-label");
+            }
+        }
+        filters.SelectedIndex = previous;
+        await Until(() => ShelfCategoryPanel.GetExpansion(first) == 1);
+    }
+
+    private static void CheckToolbarAtScaledDpi(ClipboardShelf shelf, System.Windows.Controls.ListBox filters, FrameworkElement categoryBar)
+    {
+        Visual root = shelf;
+        while (VisualTreeHelper.GetParent(root) is Visual parent)
+            root = parent;
+        var originalDpi = VisualTreeHelper.GetDpi(root);
+        double originalWidth = shelf.Width;
+        try
+        {
+            foreach (var (scale, width) in new[] { (1.25, originalWidth), (1.5, 380d), (1.75, 344d) })
+            {
+                VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
+                shelf.Width = width;
+                shelf.UpdateLayout();
+                Require(VisualTreeHelper.GetDpi(categoryBar).DpiScaleX == scale, "category bar uses the requested DPI");
+                CheckToolbar(shelf, filters, categoryBar);
+            }
+        }
+        finally
+        {
+            VisualTreeHelper.SetRootDpi(root, originalDpi);
+            shelf.Width = originalWidth;
+            shelf.UpdateLayout();
+        }
+        Console.WriteLine("Category row verified at 125%, 150% and 175%, including a narrow toolbar.");
+    }
+
+    private static async Task CheckHoverArtwork(ClipboardShelf shelf, System.Windows.Controls.ListBox filters)
+    {
+        foreach (var category in Enum.GetValues<ShelfFilter>())
+        {
+            var icon = GetCategoryIcon(filters, category);
+            byte[] resting = RenderIcon(shelf, icon);
+            icon.SetCurrentValue(ShelfCategoryIcon.HoveredProperty, true);
+            await Until(() => icon.Motion is > 0 and < 1);
+            await Until(() => icon.Motion >= .98 && !resting.AsSpan().SequenceEqual(RenderIcon(shelf, icon)));
+            if (category is ShelfFilter.Files or ShelfFilter.Other &&
+                Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } path)
+                SaveShelf(shelf, path, $"hover-{category.ToString().ToLowerInvariant()}");
+            icon.SetCurrentValue(ShelfCategoryIcon.HoveredProperty, false);
+            await Until(() => icon.Motion < .01 && resting.AsSpan().SequenceEqual(RenderIcon(shelf, icon)));
+        }
+        Console.WriteLine("All six category drawings animate on hover, and the folder animates on selection.");
+    }
+
+    private static ShelfCategoryIcon GetCategoryIcon(System.Windows.Controls.ListBox filters, ShelfFilter category)
+    {
+        var element = filters.ItemContainerGenerator.ContainerFromIndex((int)category);
+        var icon = FindVisual<ShelfCategoryIcon>(element);
+        Require(icon?.Category == category, "icon artwork matches the filter");
+        return icon!;
+    }
+
+    private static byte[] RenderIcon(ClipboardShelf shelf, ShelfCategoryIcon icon)
+    {
+        int size = (int)Math.Ceiling(icon.ActualWidth);
+        var position = icon.TranslatePoint(new System.Windows.Point(), (FrameworkElement)shelf.Content);
+        byte[] pixels = new byte[size * size * 4];
+        RenderShelf(shelf).CopyPixels(
+            new Int32Rect((int)Math.Floor(position.X), (int)Math.Floor(position.Y), size, size),
+            pixels, size * 4, 0);
+        return pixels;
+    }
+
+    private static void SaveShelf(ClipboardShelf shelf, string path, string name) =>
+        SaveVisual((FrameworkElement)shelf.Content, path, $"wumo-shelf-{name}");
+
+    private static void SaveVisual(FrameworkElement visual, string path, string name)
+    {
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(RenderVisual(visual)));
+        using var file = File.Create(Path.Combine(Path.GetDirectoryName(path)!, $"{name}.png"));
+        png.Save(file);
+    }
+
+    private static RenderTargetBitmap RenderShelf(ClipboardShelf shelf) => RenderVisual((FrameworkElement)shelf.Content);
+
+    private static RenderTargetBitmap RenderVisual(FrameworkElement visual)
+    {
+        var snapshot = new RenderTargetBitmap((int)Math.Ceiling(visual.ActualWidth), (int)Math.Ceiling(visual.ActualHeight),
             96, 96, PixelFormats.Pbgra32);
-        snapshot.Render(panel);
+        snapshot.Render(visual);
         return snapshot;
     }
-    private static void CheckSettings(ClipboardHistoryOptions enabled)
+
+    private static async Task CheckSettings(ClipboardHistoryOptions enabled)
     {
         SettingsStore.Save(new AppSettings { ThumbnailsWidgetEnabled = false, QuickPreviewSize = 768 });
         var window = new SettingsForm();
@@ -371,6 +598,9 @@ internal static class NativeChecks
             var tab = (System.Windows.Controls.RadioButton)window.FindName("ClipboardChoice");
             tab.IsChecked = true;
             Require(((System.Windows.Controls.ScrollViewer)window.FindName("ClipboardPage")).Visibility == Visibility.Visible, "widget page");
+            window.UpdateLayout();
+            Require(HasText((FrameworkElement)window.FindName("ClipboardMonitor"), "Основной монитор"),
+                "the selected monitor displays its user-facing label");
             var toggle = (System.Windows.Controls.CheckBox)window.FindName("ClipboardSwitch");
             Require(toggle.IsChecked == false, "widget defaults off");
             toggle.IsChecked = true;
@@ -378,7 +608,13 @@ internal static class NativeChecks
             var after = SettingsStore.Load();
             Require(clipboardChanges == 1 && after.ClipboardHistory == enabled &&
                 !after.ThumbnailsWidgetEnabled && after.QuickPreviewSize == 768, "live settings independent of 3D");
-            ((System.Windows.Controls.ComboBox)window.FindName("ClipboardDockEdge")).SelectedIndex = (int)ClipboardEdge.Bottom;
+            var edge = (System.Windows.Controls.ComboBox)window.FindName("ClipboardDockEdge");
+            await Until(() => edge.IsLoaded);
+            edge.IsDropDownOpen = true;
+            var popup = (System.Windows.Controls.Primitives.Popup)edge.Template.FindName("PART_Popup", edge);
+            await Until(() => popup.IsOpen);
+            edge.SelectedIndex = (int)ClipboardEdge.Bottom;
+            edge.IsDropDownOpen = false;
             bool preview = false;
             window.ClipboardPreviewRequested += () => preview = true;
             ((System.Windows.Controls.Button)window.FindName("ClipboardPreview")).RaiseEvent(
@@ -386,8 +622,35 @@ internal static class NativeChecks
             Require(clipboardChanges == 2 && preview &&
                 SettingsStore.Load().ClipboardHistory == (enabled with { Edge = ClipboardEdge.Bottom }),
                 "saved edge applies immediately and the preview command is retained");
+            if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } path)
+            {
+                var visual = (FrameworkElement)window.Content;
+                await Task.Delay(330);
+                SaveVisual(visual, path, "wumo-clipboard-settings");
+                ((System.Windows.Controls.RadioButton)window.FindName("PixelThumbsChoice")).IsChecked = true;
+                ((System.Windows.Controls.CheckBox)window.FindName("ThumbnailsWidgetSwitch")).IsChecked = true;
+                var previewImage = (System.Windows.Controls.Image)window.FindName("PreviewImage");
+                await Until(() => previewImage.Source is not null);
+                await Task.Delay(330);
+                SaveVisual(visual, path, "wumo-settings");
+                window.Width = window.MinWidth;
+                window.UpdateLayout();
+                await Task.Delay(100);
+                SaveVisual(visual, path, "wumo-settings-narrow");
+            }
         }
         finally { window.CloseForShutdown(); }
+    }
+
+    private static T? FindVisual<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match)
+            return match;
+
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+            if (FindVisual<T>(VisualTreeHelper.GetChild(root, index)) is { } child)
+                return child;
+        return null;
     }
 
     private static IEnumerable<System.Windows.Controls.Border> Cards(DependencyObject root)

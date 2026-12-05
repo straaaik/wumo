@@ -1,4 +1,6 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:PixelThumbs">
     <SolidColorBrush x:Key="Canvas" Color="#0A0A0A"/>
     <SolidColorBrush x:Key="Panel" Color="#101010"/>
     <SolidColorBrush x:Key="Bar" Color="#131313"/>
@@ -16,15 +18,24 @@
     <SolidColorBrush x:Key="Frame" Color="#26D2CCBB"/>
     <SolidColorBrush x:Key="HoverLine" Color="#33D2CCBB"/>
     <SolidColorBrush x:Key="FocusLine" Color="#66D2CCBB"/>
-    <SolidColorBrush x:Key="Cyan" Color="#00D3F3"/>
-    <SolidColorBrush x:Key="Green" Color="#00D492"/>
-    <SolidColorBrush x:Key="Amber" Color="#FFB900"/>
-    <SolidColorBrush x:Key="Rose" Color="#FF637E"/>
+    <SolidColorBrush x:Key="Cyan" Color="#22D3EE"/>
+    <SolidColorBrush x:Key="Green" Color="#34D399"/>
+    <SolidColorBrush x:Key="Amber" Color="#FBBF24"/>
+    <SolidColorBrush x:Key="Rose" Color="#FB7185"/>
     <CornerRadius x:Key="Radius">4</CornerRadius>
-    <CornerRadius x:Key="PanelRadius">8</CornerRadius>
+    <CornerRadius x:Key="PanelRadius">4</CornerRadius>
     <FontFamily x:Key="Sans">/PixelThumbs;component/fonts/#Inter</FontFamily>
     <FontFamily x:Key="MonoFace">/PixelThumbs;component/fonts/#JetBrains Mono</FontFamily>
 
+    <DrawingBrush x:Key="WorkbenchMargin" TileMode="Tile" Stretch="None"
+                  ViewportUnits="Absolute" ViewboxUnits="Absolute" Viewport="0,0,12,12" Viewbox="0,0,12,12">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="{StaticResource Canvas}"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,12,12"/></GeometryDrawing.Geometry></GeometryDrawing>
+                <GeometryDrawing Brush="#29D2CCBB"><GeometryDrawing.Geometry><EllipseGeometry Center="6,6" RadiusX=".85" RadiusY=".85"/></GeometryDrawing.Geometry></GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
     <DrawingBrush x:Key="Checker" TileMode="Tile" Stretch="None" ViewportUnits="Absolute" ViewboxUnits="Absolute"
                   Viewport="0,0,16,16" Viewbox="0,0,16,16">
         <DrawingBrush.Drawing>
@@ -34,7 +45,15 @@
             </DrawingGroup>
         </DrawingBrush.Drawing>
     </DrawingBrush>
-
+    <DrawingBrush x:Key="PaperChecker" TileMode="Tile" Stretch="None" ViewportUnits="Absolute" ViewboxUnits="Absolute"
+                  Viewport="0,0,16,16" Viewbox="0,0,16,16">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="{StaticResource Sand}"><GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,16,16"/></GeometryDrawing.Geometry></GeometryDrawing>
+                <GeometryDrawing Brush="#0D0A0A0A" Geometry="M0,0 H8 V8 H0 Z M8,8 H16 V16 H8 Z"/>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
     <Style x:Key="Title" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Sans}"/>
         <Setter Property="FontSize" Value="16"/>
@@ -91,20 +110,29 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="1" CornerRadius="{StaticResource Radius}" Padding="{TemplateBinding Padding}">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock x:Name="opening" Text="[" Foreground="{StaticResource Quiet}" Margin="0,0,4,0"/>
-                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                            <TextBlock x:Name="closing" Text="]" Foreground="{StaticResource Quiet}" Margin="4,0,0,0"/>
-                        </StackPanel>
+                            BorderThickness="1" CornerRadius="{StaticResource Radius}">
+                        <Grid>
+                            <Border x:Name="hoverTint" Background="{StaticResource Line}" CornerRadius="3"
+                                    Opacity="0" IsHitTestVisible="False"/>
+                            <StackPanel Margin="{TemplateBinding Padding}" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock x:Name="opening" Text="[" Foreground="{StaticResource Quiet}" Margin="0,0,4,0"/>
+                                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                                <TextBlock x:Name="closing" Text="]" Foreground="{StaticResource Quiet}" Margin="4,0,0,0"/>
+                            </StackPanel>
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="frame" Property="Background" Value="{StaticResource Frame}"/>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsEnabled" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="hoverTint" Property="ui:UiMotion.Hovered" Value="True"/>
                             <Setter TargetName="frame" Property="BorderBrush" Value="{StaticResource HoverLine}"/>
+                            <Setter Property="Foreground" Value="{StaticResource Sand}"/>
                             <Setter TargetName="opening" Property="Foreground" Value="{StaticResource Cyan}"/>
                             <Setter TargetName="closing" Property="Foreground" Value="{StaticResource Cyan}"/>
-                        </Trigger>
+                        </MultiTrigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="frame" Property="Background" Value="{StaticResource HoverLine}"/>
                         </Trigger>
@@ -113,6 +141,7 @@
                             <Setter Property="FontWeight" Value="Bold"/>
                             <Setter TargetName="frame" Property="Background" Value="{StaticResource Frame}"/>
                             <Setter TargetName="frame" Property="BorderBrush" Value="{StaticResource HoverLine}"/>
+                            <Setter TargetName="hoverTint" Property="Background" Value="{StaticResource Hairline}"/>
                             <Setter TargetName="opening" Property="Foreground" Value="{StaticResource Cyan}"/>
                             <Setter TargetName="closing" Property="Foreground" Value="{StaticResource Cyan}"/>
                         </Trigger>
@@ -125,11 +154,13 @@
                             <Setter Property="FontWeight" Value="Bold"/>
                             <Setter TargetName="frame" Property="Background" Value="{StaticResource Sand}"/>
                             <Setter TargetName="frame" Property="BorderBrush" Value="{StaticResource Sand}"/>
-                            <Setter TargetName="opening" Property="Foreground" Value="{StaticResource Canvas}"/>
-                            <Setter TargetName="closing" Property="Foreground" Value="{StaticResource Canvas}"/>
+                            <Setter TargetName="hoverTint" Property="Background" Value="#180A0A0A"/>
+                            <Setter TargetName="opening" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="closing" Property="Visibility" Value="Collapsed"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="{StaticResource FocusLine}"/></Trigger>
                         <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="hoverTint" Property="Visibility" Value="Collapsed"/>
                             <Setter Property="Foreground" Value="{StaticResource Disabled}"/>
                             <Setter TargetName="opening" Property="Foreground" Value="{StaticResource Disabled}"/>
                             <Setter TargetName="closing" Property="Foreground" Value="{StaticResource Disabled}"/>
@@ -143,62 +174,149 @@
     </Style>
 
     <Style x:Key="AppChoice" TargetType="RadioButton">
-        <Setter Property="FontSize" Value="12"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="entry" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                            CornerRadius="{StaticResource Radius}" Padding="7,6">
-                        <ContentPresenter VerticalAlignment="Center"/>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="entry" Property="Background" Value="{StaticResource Hairline}"/>
-                        </Trigger>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter Property="Foreground" Value="{StaticResource Sand}"/>
-                            <Setter TargetName="entry" Property="Background" Value="{StaticResource Frame}"/>
-                            <Setter TargetName="entry" Property="BorderBrush" Value="{StaticResource HoverLine}"/>
-                        </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="entry" Property="BorderBrush" Value="{StaticResource FocusLine}"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
+                    <Border Background="Transparent" CornerRadius="20"/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <Style x:Key="WidgetSwitch" TargetType="CheckBox">
-        <Setter Property="Width" Value="34"/>
-        <Setter Property="MinHeight" Value="28"/>
-        <Setter Property="Cursor" Value="Hand"/>
+    <Style x:Key="WidgetSwitch" TargetType="ui:WidgetSwitch">
+        <Style.Resources>
+            <Style x:Key="WidgetTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="{StaticResource Sand}"/>
+                <Setter Property="TextAlignment" Value="Center"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+        </Style.Resources>
+        <Setter Property="MinHeight" Value="74"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="FlowDirection" Value="LeftToRight"/>
+        <Setter Property="Stylus.IsPressAndHoldEnabled" Value="False"/>
+        <Setter Property="Stylus.IsFlicksEnabled" Value="False"/>
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="CheckBox">
-                    <Grid Background="Transparent">
-                        <Border x:Name="track" Width="29" Height="16" Background="{StaticResource Raised}"
-                                BorderBrush="{StaticResource HoverLine}" BorderThickness="1" CornerRadius="8">
-                            <Ellipse x:Name="thumb" Width="8" Height="8" Margin="3,0" HorizontalAlignment="Left" Fill="{StaticResource Muted}"/>
-                        </Border>
+                <ControlTemplate TargetType="ui:WidgetSwitch">
+                    <Grid x:Name="PART_Track">
+                        <Grid x:Name="PART_Scene" IsHitTestVisible="False">
+                            <Grid Height="40">
+                                <Border Background="{StaticResource Raised}" CornerRadius="20">
+                                    <Border.Effect><DropShadowEffect Color="Black" BlurRadius="14" ShadowDepth="5" Opacity="0.62"/></Border.Effect>
+                                </Border>
+                                <Border Background="{StaticResource Sand}" Margin="8,8,8,-3" CornerRadius="18" Opacity="0.16">
+                                    <Border.Effect><BlurEffect Radius="12"/></Border.Effect>
+                                </Border>
+                                <Grid Opacity="0.28">
+                                    <Border Background="{StaticResource Rose}" CornerRadius="20"/>
+                                    <Border x:Name="PART_OnTint" Background="{StaticResource Green}" CornerRadius="20" Opacity="0"/>
+                                </Grid>
+                                <Border CornerRadius="20">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#3AD2CCBB" Offset="0"/>
+                                            <GradientStop Color="#0CD2CCBB" Offset="0.20"/>
+                                            <GradientStop Color="#00000000" Offset="0.44"/>
+                                            <GradientStop Color="#58000000" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Border CornerRadius="20" BorderThickness="0.8">
+                                    <Border.BorderBrush>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.25,1">
+                                            <GradientStop Color="#93D2CCBB" Offset="0"/>
+                                            <GradientStop Color="#23D2CCBB" Offset="0.47"/>
+                                            <GradientStop Color="#66000000" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.BorderBrush>
+                                </Border>
+                                <TextBlock x:Name="PART_OffTitle" Margin="60,0,6,0" Style="{StaticResource WidgetTitle}"
+                                           Text="{Binding Content.Content, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                <TextBlock x:Name="PART_OnTitle" Margin="6,0,60,0" Style="{StaticResource WidgetTitle}"
+                                           Text="{Binding Content.Content, RelativeSource={RelativeSource TemplatedParent}}" Opacity="0"/>
+                            </Grid>
+                        </Grid>
+                        <ContentPresenter Height="40" VerticalAlignment="Center"/>
+                        <Border x:Name="outline" Height="40" BorderThickness="1" BorderBrush="Transparent" CornerRadius="20" IsHitTestVisible="False"/>
+                        <Grid x:Name="PART_Thumb" Width="64" Height="74" Margin="-4,0" HorizontalAlignment="Left"
+                              VerticalAlignment="Center" Background="Transparent" Cursor="Hand"
+                              ToolTip="Перетащите вправо, чтобы включить, или влево, чтобы выключить">
+                            <Grid IsHitTestVisible="False">
+                                <Border CornerRadius="30">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.35,1">
+                                            <GradientStop Color="#3CD2CCBB" Offset="0"/>
+                                            <GradientStop Color="#AB20201F" Offset="0.28"/>
+                                            <GradientStop Color="#D1141414" Offset="0.64"/>
+                                            <GradientStop Color="#52534F49" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border.Effect><DropShadowEffect Color="Black" BlurRadius="15" ShadowDepth="5" Opacity="0.42"/></Border.Effect>
+                                </Border>
+                                <Border x:Name="PART_Lens" CornerRadius="30" Opacity="0.92"/>
+                                <Border CornerRadius="30" BorderThickness="0.9">
+                                    <Border.BorderBrush>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.65,1">
+                                            <GradientStop Color="#EAF8F2E3" Offset="0"/>
+                                            <GradientStop Color="#38D2CCBB" Offset="0.36"/>
+                                            <GradientStop Color="#2CD2CCBB" Offset="0.71"/>
+                                            <GradientStop Color="#A9E9E1CD" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.BorderBrush>
+                                </Border>
+                                <Path Data="M6,17 C12,6 21,2 32,2 C43,2 52,6 58,17 Q60,20 53,20 H11 Q4,20 6,17 Z">
+                                    <Path.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#05D2CCBB" Offset="0"/>
+                                            <GradientStop Color="#52D2CCBB" Offset="0.85"/>
+                                            <GradientStop Color="#24D2CCBB" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Path.Fill>
+                                </Path>
+                                <Path Data="M6,57 Q4,54 11,54 H53 Q60,54 58,57 C52,68 43,72 32,72 C21,72 12,68 6,57 Z">
+                                    <Path.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#33D2CCBB" Offset="0"/>
+                                            <GradientStop Color="#77D2CCBB" Offset="0.19"/>
+                                            <GradientStop Color="#08D2CCBB" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Path.Fill>
+                                </Path>
+                                <Ellipse Width="44" Height="44">
+                                    <Ellipse.Fill>
+                                        <RadialGradientBrush>
+                                            <GradientStop Color="#60D2CCBB" Offset="0"/>
+                                            <GradientStop Color="#16D2CCBB" Offset="0.58"/>
+                                            <GradientStop Color="#00D2CCBB" Offset="1"/>
+                                        </RadialGradientBrush>
+                                    </Ellipse.Fill>
+                                </Ellipse>
+                                <Canvas Width="24" Height="24">
+                                    <Path x:Name="PART_OffIcon" Data="{DynamicResource PowerIcon}" Stroke="#FFF8E9" StrokeThickness="2.35"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    <Path x:Name="PART_OnIcon" Data="{DynamicResource CheckIcon}" Stroke="#FFF8E9" StrokeThickness="2.7"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Opacity="0"/>
+                                </Canvas>
+                            </Grid>
+                        </Grid>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="track" Property="Background" Value="#142921"/>
-                            <Setter TargetName="track" Property="BorderBrush" Value="#255541"/>
-                            <Setter TargetName="thumb" Property="Fill" Value="{StaticResource Green}"/>
-                            <Setter TargetName="thumb" Property="HorizontalAlignment" Value="Right"/>
-                        </Trigger>
+                        <DataTrigger Binding="{Binding Content.IsChecked, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                            <Setter TargetName="outline" Property="BorderBrush" Value="{StaticResource FocusLine}"/>
+                        </DataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="track" Property="BorderBrush" Value="{StaticResource FocusLine}"/>
+                            <Setter TargetName="outline" Property="BorderBrush" Value="{StaticResource FocusLine}"/>
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="track" Property="BorderBrush" Value="{StaticResource Cyan}"/>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="outline" Property="BorderBrush" Value="{StaticResource Cyan}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="PART_Track" Property="Opacity" Value="0.5"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -444,13 +562,15 @@
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       VerticalAlignment="Center" Margin="8,0,0,0"/>
                                 <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                  ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                                  ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
                                                   IsHitTestVisible="False" VerticalAlignment="Center"
                                                   TextElement.Foreground="{TemplateBinding Foreground}"/>
                             </DockPanel>
                         </ToggleButton>
-                        <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom"
+                        <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True"
                                PlacementTarget="{Binding ElementName=toggle}" Focusable="False">
-                            <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Frame}" BorderThickness="1"
+                            <Border Background="{StaticResource Canvas}" BorderBrush="{StaticResource Frame}" BorderThickness="1"
                                     CornerRadius="{StaticResource Radius}" Padding="3"
                                     MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
                                 <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto">
@@ -474,17 +594,55 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
-                    <Track x:Name="PART_Track" IsDirectionReversed="True">
-                        <Track.DecreaseRepeatButton><RepeatButton Opacity="0" Focusable="False" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                    <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+                        <Track.DecreaseRepeatButton><RepeatButton x:Name="decrease" Opacity="0" Focusable="False" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
                         <Track.Thumb>
-                            <Thumb MinHeight="18">
-                                <Thumb.Template><ControlTemplate TargetType="Thumb"><Grid Background="Transparent"><Border Width="4" HorizontalAlignment="Right" Margin="0,0,2,0" Background="#353432" CornerRadius="2"/></Grid></ControlTemplate></Thumb.Template>
+                            <Thumb x:Name="thumb" MinHeight="18">
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Grid Background="Transparent">
+                                            <Border x:Name="ink" Width="4" HorizontalAlignment="Center" CornerRadius="2"
+                                                    Background="#55D2CCBB" IsHitTestVisible="False">
+                                                <Border x:Name="activeInk" Background="#66D2CCBB" CornerRadius="2" Opacity="0"/>
+                                            </Border>
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="Horizontal">
+                                                <Setter TargetName="ink" Property="Width" Value="Auto"/>
+                                                <Setter TargetName="ink" Property="Height" Value="4"/>
+                                                <Setter TargetName="ink" Property="HorizontalAlignment" Value="Stretch"/>
+                                                <Setter TargetName="ink" Property="VerticalAlignment" Value="Center"/>
+                                            </DataTrigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="activeInk" Property="ui:UiMotion.Hovered" Value="True"/>
+                                            </Trigger>
+                                            <Trigger Property="IsDragging" Value="True">
+                                                <Setter TargetName="activeInk" Property="Background" Value="#99D2CCBB"/>
+                                                <Setter TargetName="activeInk" Property="ui:UiMotion.Hovered" Value="True"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Thumb.Template>
                             </Thumb>
                         </Track.Thumb>
-                        <Track.IncreaseRepeatButton><RepeatButton Opacity="0" Focusable="False" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+                        <Track.IncreaseRepeatButton><RepeatButton x:Name="increase" Opacity="0" Focusable="False" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
                     </Track>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Orientation" Value="Horizontal">
+                            <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                            <Setter TargetName="thumb" Property="MinHeight" Value="0"/>
+                            <Setter TargetName="thumb" Property="MinWidth" Value="18"/>
+                            <Setter TargetName="decrease" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+                            <Setter TargetName="increase" Property="Command" Value="ScrollBar.PageRightCommand"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto"/>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 </ResourceDictionary>

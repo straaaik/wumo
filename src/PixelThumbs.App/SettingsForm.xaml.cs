@@ -56,6 +56,7 @@ public sealed partial class SettingsForm : Window
     private bool resettingCache;
     private bool closed;
     private bool shuttingDown;
+    private FrameworkElement? currentPage;
     private int previewVersion;
     private int resolution = 256;
 
@@ -237,6 +238,12 @@ public sealed partial class SettingsForm : Window
         WumoSettingsButton.Tag = visible ? "Active" : null;
         SelectedApplicationName.Text = visible ? "Настройки" : ClipboardChoice.IsChecked == true ? ClipboardTitle :
             System.Windows.Automation.AutomationProperties.GetName(PixelThumbsChoice);
+        FrameworkElement page = visible ? WumoSettingsPage : ClipboardChoice.IsChecked == true ? ClipboardPage : PixelThumbsModule;
+        if (page != currentPage)
+        {
+            currentPage = page;
+            RevealPage(page);
+        }
         if (!loading)
             ShowEditStatus();
     }
@@ -260,6 +267,12 @@ public sealed partial class SettingsForm : Window
         ClipboardPersist.IsChecked = value.KeepBetweenSessions;
         ClipboardExpire.SelectedIndex = Math.Max(0, Array.IndexOf(ClipboardExpirationHours, value.ExpireHours));
         clipboardLoading = false;
+    }
+
+    private void ClipboardWidget_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, sender))
+            SaveClipboardOptions();
     }
 
     private void ClipboardOptions_Click(object sender, RoutedEventArgs e) => SaveClipboardOptions();
@@ -305,7 +318,7 @@ public sealed partial class SettingsForm : Window
 
     private void ThumbnailsWidget_Changed(object sender, RoutedEventArgs e)
     {
-        if (loading)
+        if (loading || !ReferenceEquals(e.OriginalSource, sender))
             return;
         settings = settings with { ThumbnailsWidgetEnabled = ThumbnailsWidgetSwitch.IsChecked == true };
         UpdateWidgetVisibility();
@@ -331,11 +344,23 @@ public sealed partial class SettingsForm : Window
     private void SwitchWidgetPage(bool widgetSettings)
     {
         StopCapture();
+        if ((WidgetSettingsScroll.Visibility == Visibility.Visible) == widgetSettings)
+            return;
+
         WorkspaceScroll.Visibility = widgetSettings ? Visibility.Collapsed : Visibility.Visible;
         WidgetSettingsScroll.Visibility = widgetSettings ? Visibility.Visible : Visibility.Collapsed;
         ThumbnailsTab.Tag = widgetSettings ? null : "Active";
         SettingsTab.Tag = widgetSettings ? "Active" : null;
         ArrangePanels();
+        RevealPage(widgetSettings ? WidgetSettingsScroll : WorkspaceScroll);
+    }
+
+    private void RevealPage(FrameworkElement page)
+    {
+        if (!IsLoaded)
+            return;
+        double fromOpacity = page.Opacity < 1 ? page.Opacity : .86;
+        page.BeginAnimation(OpacityProperty, UiMotion.Enabled ? UiMotion.EaseOut(fromOpacity, 1, 300) : null);
     }
 
     private void Search_Changed(object sender, TextChangedEventArgs e)
@@ -863,10 +888,14 @@ public sealed partial class SettingsForm : Window
             return true;
         bool styleChanged = previous.DefaultStyle != settings.DefaultStyle || FormatCatalog.Entries.Any(format =>
             previous.Formats[format.Extension].Style != GetFormat(format.Extension).Style);
-        bool clear = styleChanged && ConfirmCacheReset();
+        bool useShellIntegration = Environment.GetEnvironmentVariable("PIXELTHUMBS_DEV") != "1";
+        bool clear = useShellIntegration && styleChanged && ConfirmCacheReset();
         try
         {
-            ShellRegistration.Apply(settings, () => SettingsStore.Save(settings));
+            if (useShellIntegration)
+                ShellRegistration.Apply(settings, () => SettingsStore.Save(settings));
+            else
+                SettingsStore.Save(settings);
         }
         catch (Exception error)
         {
@@ -979,6 +1008,7 @@ public sealed partial class SettingsForm : Window
     internal void SetDialogShade(bool visible)
     {
         DialogShade.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        DialogShade.BeginAnimation(OpacityProperty, visible && UiMotion.Enabled ? UiMotion.EaseOut(0, 1, 380) : null);
         Cockpit.Effect = visible ? new BlurEffect { Radius = 4 } : null;
     }
 

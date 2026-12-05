@@ -132,6 +132,8 @@ internal static class ConsoleDialog
         public ActionResult Run()
         {
             var parent = Owner as SettingsForm;
+            if (Content is Border surface)
+                UiMotion.Enter(surface, .98, 12, 450);
             parent?.SetDialogShade(true);
             try
             {
