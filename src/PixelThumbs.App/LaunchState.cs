@@ -43,10 +43,7 @@ internal sealed record InstalledBuild(long Revision, string Directory)
     }
 
     private bool IsComplete() =>
-        File.Exists(Path.Combine(Directory, "PixelThumbs.Core.dll")) &&
-        File.Exists(Path.Combine(Directory, "PixelThumbs.deps.json")) &&
-        File.Exists(Path.Combine(Directory, "PixelThumbs.runtimeconfig.json")) &&
-        File.Exists(Path.Combine(Directory, "PixelThumbs.Shell.comhost.dll")) &&
+        MachineInstallation.HasPackageFiles(Directory) &&
         File.Exists(Path.Combine(Directory, "f3d", "bin", "f3d.exe")) &&
         File.Exists(Path.Combine(Directory, "f3d", "bin", "f3d.dll")) &&
         File.Exists(Path.Combine(Directory, "f3d", "bin", "osmesa.dll"));
@@ -110,7 +107,8 @@ internal static class LaunchState
     }
 
 
-    internal static AppSettings? ReadDraft() => Read<AppSettings>(DraftFile);
+    internal static AppSettings? ReadDraft() =>
+        Read<AppSettings>(DraftFile) is { } draft ? SettingsStore.Normalize(draft) : null;
 
     internal static void SaveDraft(AppSettings settings) => Write(DraftFile, settings);
 

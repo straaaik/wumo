@@ -35,12 +35,18 @@ internal sealed class HistoryWidget : IDisposable
     private bool journalReady;
     private bool journalDirty;
     private Task journalQueue = Task.CompletedTask;
+    private Task<HistoryEntry[]?>? journalLoad;
+    private Task<bool>? journalSave;
     private int journalEpoch;
     private int generation;
+    private int privacyRevision;
     private int restoreVersion;
 
     internal event Action? TrayChanged;
+    internal event Action? AnonymousShortcutPressed;
     internal bool Active => listener is not null;
+    internal ClipboardHistoryOptions Options => options;
+    internal bool ShortcutUnavailable => Active && options.AnonymousShortcut != listener?.Shortcut;
 
     internal void PreviewShelf() => shelf?.Preview();
 
@@ -56,6 +62,18 @@ internal sealed class HistoryWidget : IDisposable
         bool persisted = Active && options.KeepBetweenSessions;
         bool persistenceDisabled = options.Enabled && options.KeepBetweenSessions &&
             !(next.Enabled && next.KeepBetweenSessions);
+        bool privacyChanged = options.AnonymousEnabled != next.AnonymousEnabled ||
+            options.AnonymousExclusions != next.AnonymousExclusions;
+        if (privacyChanged)
+        {
+            privacyRevision++;
+            AdvanceGeneration();
+            // A notification already queued for the current clipboard must not be captured after a toggle.
+            uint sequence = GetClipboardSequenceNumber();
+            if (sequence != currentSequence)
+                current = null;
+            currentSequence = sequence;
+        }
         options = next;
         if (!options.Enabled)
         {
@@ -76,12 +94,13 @@ internal sealed class HistoryWidget : IDisposable
             if (listener is null)
             {
                 Application.OleRequired();
-                try { listener = new Listener(dispatcher.Handle, ClipboardChanged); }
+                try { listener = new Listener(dispatcher.Handle, ClipboardChanged, () => AnonymousShortcutPressed?.Invoke()); }
                 catch (Win32Exception error) { Trace.TraceWarning($"Clipboard listener: {error.Message}"); }
             }
             if (Active)
                 EnsureShelf();
         }
+        listener?.ConfigureShortcut(options.AnonymousShortcut);
         shelf?.Configure(options);
         bool persist = Active && options.KeepBetweenSessions;
         if (persist != persisted || persistenceDisabled)
@@ -89,6 +108,8 @@ internal sealed class HistoryWidget : IDisposable
             journalEpoch++;
             deferredSave.Stop();
             journalReady = journalDirty = false;
+            journalLoad = null;
+            journalSave = null;
             if (persist)
                 LoadJournal();
             else
@@ -126,7 +147,7 @@ internal sealed class HistoryWidget : IDisposable
 
     private void AdvanceGeneration()
     {
-        generation++;
+        Interlocked.Increment(ref generation);
         pending = null;
     }
 
@@ -145,6 +166,11 @@ internal sealed class HistoryWidget : IDisposable
         ownClipboard = 0;
         published = null;
         current = null;
+        if (options.CaptureTypes == 0)
+        {
+            currentSequence = sequence;
+            return;
+        }
         pending = new(sequence, DateTime.UtcNow);
         StartCapture();
     }
@@ -154,20 +180,20 @@ internal sealed class HistoryWidget : IDisposable
         if (capturing || pending is not { } request || !Active)
             return;
         pending = null;
-        if (options.Types == 0)
+        var captureOptions = options;
+        if (captureOptions.CaptureTypes == 0)
             return;
         capturing = true;
         worker ??= new CaptureWorker();
         int revision = generation;
-        ClipboardKind kinds = options.Types;
         worker.Enqueue(() =>
         {
             (uint Sequence, ClipboardItem? Item) result = default;
             try
             {
-                for (int attempt = 0; attempt < 5; attempt++)
+                for (int attempt = 0; attempt < 5 && revision == Volatile.Read(ref generation); attempt++)
                 {
-                    result = ClipboardCapture.Read(request.Sequence, kinds);
+                    result = ClipboardCapture.Read(request.Sequence, captureOptions);
                     if (result.Sequence != 0)
                         break;
                     Thread.Sleep(8 + 4 * attempt);
@@ -186,20 +212,21 @@ internal sealed class HistoryWidget : IDisposable
         capturing = false;
         if (!Active || disposed)
             return;
-        if (revision == generation && result.Item is { } item && (item.Kind & options.Types) != 0)
+        if (revision == generation && result.Item is { } item && (item.Kind & options.CaptureTypes) != 0)
         {
             var entry = history.Add(item, request.Time);
-            bool retained = ReferenceEquals(history.Entries.FirstOrDefault(), entry);
             if (pending?.Sequence == result.Sequence)
                 pending = null; // Rendering a delayed format can generate another notification.
             if (GetClipboardSequenceNumber() == result.Sequence && ownClipboard == 0)
             {
-                current = retained ? entry : null;
+                current = entry;
                 currentSequence = result.Sequence;
             }
-            HistoryChanged();
-            if (retained)
+            if (entry is not null)
+            {
+                HistoryChanged();
                 shelf?.NotifyCopy();
+            }
         }
         if (pending is null && revision == generation && result.Sequence != 0 &&
             result.Item is null && result.Sequence != request.Sequence && ownClipboard == 0)
@@ -221,25 +248,29 @@ internal sealed class HistoryWidget : IDisposable
             return;
         }
         int version = journalEpoch;
+        int privacy = privacyRevision;
         importing = true;
         try
         {
             var item = await Task.Run(() => ClipboardCapture.FromDrop(input));
-            if (!Active || disposed || version != journalEpoch)
+            if (!Active || disposed || version != journalEpoch || privacy != privacyRevision)
                 return;
-            if (item is null || (item.Kind & options.Types) == 0)
+            if (item is null || (item.Kind & options.CaptureTypes) == 0 ||
+                item.Kind == ClipboardKind.Text && options.AnonymousEnabled &&
+                !options.AllowsTextCapture(ShelfFilters.Category(item) == ShelfFilter.Links))
                 shelf?.SetStatus("Эти данные не удалось добавить");
-            else
+            else if (history.Add(item, DateTime.UtcNow) is not null)
             {
-                history.Add(item, DateTime.UtcNow);
                 HistoryChanged();
                 shelf?.SetStatus("Добавлено в историю");
             }
+            else
+                shelf?.SetStatus("Запись превышает лимит истории");
         }
         catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException or
             NotSupportedException or COMException or InvalidDataException)
         {
-            if (!disposed)
+            if (!disposed && privacy == privacyRevision)
                 shelf?.SetStatus("Не удалось добавить перетащенные данные");
         }
         finally { importing = false; }
@@ -272,6 +303,7 @@ internal sealed class HistoryWidget : IDisposable
     {
         AdvanceGeneration();
         journalEpoch++;
+        journalLoad = null;
         if (Active && options.KeepBetweenSessions && !journalReady)
             journalReady = true;
         history.Clear();
@@ -315,14 +347,29 @@ internal sealed class HistoryWidget : IDisposable
         expiration.Stop();
         if (!Active || options.ExpireHours == 0 || history.Entries.Count == 0)
             return;
-        var due = history.Entries.Min(entry => entry.Time).AddHours(options.ExpireHours) - DateTime.UtcNow;
+        var due = history.Entries.Min(entry => entry.Time) - DateTime.UtcNow.AddHours(-options.ExpireHours);
         expiration.Interval = TimeSpan.FromMilliseconds(Math.Clamp(due.TotalMilliseconds, 1, int.MaxValue));
         expiration.Start();
     }
 
     private async void LoadJournal()
     {
-        int version = journalEpoch;
+        var loading = journalLoad = ReadJournalAsync();
+        var loaded = await loading;
+        if (disposed || journalLoad != loading)
+            return;
+        journalLoad = null;
+        if (loaded is null)
+            return;
+        MergeJournal(loaded);
+        PruneExpired();
+        shelf?.SetEntries(history.Entries);
+        if (journalDirty)
+            HistoryChanged();
+    }
+
+    private async Task<HistoryEntry[]?> ReadJournalAsync()
+    {
         HistoryEntry[]? loaded = null;
         await RunJournal(() =>
         {
@@ -333,21 +380,19 @@ internal sealed class HistoryWidget : IDisposable
                 loaded = [];
                 throw;
             }
-        });
-        if (disposed || version != journalEpoch || loaded is null)
-            return;
+        }).ConfigureAwait(false);
+        return loaded;
+    }
+
+    private void MergeJournal(HistoryEntry[] loaded)
+    {
         journalReady = true;
-        bool changed = journalDirty;
-        if (loaded.Length > 0)
-        {
-            var existing = history.Entries.Select(entry => (entry.Item.Kind, entry.Item.Key)).ToHashSet();
-            foreach (var entry in loaded.Where(entry => !existing.Contains((entry.Item.Kind, entry.Item.Key))).OrderBy(entry => entry.Time))
+        if (loaded.Length == 0)
+            return;
+        var existing = history.Entries.Select(entry => (entry.Item.Kind, entry.Item.Key)).ToHashSet();
+        foreach (var entry in loaded.OrderByDescending(entry => entry.Time))
+            if (existing.Add((entry.Item.Kind, entry.Item.Key)))
                 history.AddOlder(entry);
-        }
-        PruneExpired();
-        shelf?.SetEntries(history.Entries);
-        if (changed)
-            HistoryChanged();
     }
 
     private async void SaveAfterJournal(object? sender, EventArgs args)
@@ -364,26 +409,33 @@ internal sealed class HistoryWidget : IDisposable
 
     private void SaveJournal()
     {
-        if (!journalReady || !journalDirty || !options.KeepBetweenSessions)
+        bool retry = journalSave is { IsCompletedSuccessfully: true, Result: false };
+        if (!journalReady || !options.KeepBetweenSessions || (!journalDirty && !retry))
             return;
         journalDirty = false;
         var snapshot = history.Entries.ToArray();
-        _ = RunJournal(() => journal.Save(snapshot));
+        journalSave = RunJournal(() => journal.Save(snapshot));
     }
 
-    private Task RunJournal(Action operation)
+    private Task<bool> RunJournal(Action operation)
     {
-        journalQueue = journalQueue.ContinueWith(_ =>
+        var queued = journalQueue.ContinueWith(_ =>
         {
-            try { operation(); }
+            try
+            {
+                operation();
+                return true;
+            }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or
                 InvalidDataException or ArgumentException or NotSupportedException)
             {
                 Trace.TraceWarning($"Clipboard history: {error.Message}");
                 Post(() => { if (!disposed) shelf?.SetStatus("Не удалось прочитать или сохранить историю"); });
+                return false;
             }
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-        return journalQueue;
+        journalQueue = queued;
+        return queued;
     }
 
     private async void RestoreToClipboard(HistoryEntry entry, ClipboardShelf panel)
@@ -396,7 +448,7 @@ internal sealed class HistoryWidget : IDisposable
             var transfer = new ClipboardTransfer(entry.Item, dragging: false);
             for (int attempt = 0; attempt < 4 && revision == restoreVersion && CanUse(entry); attempt++)
             {
-                if (ClipboardTransfer.Publish(dispatcher.Handle, entry.Item, transfer, out bool ole))
+                if (transfer.Publish(dispatcher.Handle, entry.Item, out bool ole))
                 {
                     // Clipboard notifications are dispatched after this handler returns.
                     current = entry;
@@ -530,11 +582,15 @@ internal sealed class HistoryWidget : IDisposable
         if (disposed)
             return;
         disposed = true;
+        AdvanceGeneration();
         listener?.Dispose();
         listener = null;
         worker?.Dispose();
         expiration.Stop();
         deferredSave.Stop();
+        journalQueue.GetAwaiter().GetResult();
+        if (journalLoad?.GetAwaiter().GetResult() is { } loaded)
+            MergeJournal(loaded);
         SaveJournal();
         journalQueue.GetAwaiter().GetResult();
         CloseShelf();
@@ -545,11 +601,18 @@ internal sealed class HistoryWidget : IDisposable
 
     private sealed class Listener : NativeWindow, IDisposable
     {
+        private const int HotkeyMessage = 0x0312;
+        private const int ShortcutId = 1;
+        private const uint NoRepeat = 0x4000;
         private readonly Action changed;
+        private readonly Action shortcutPressed;
 
-        internal Listener(nint owner, Action changed)
+        internal ClipboardShortcut? Shortcut { get; private set; }
+
+        internal Listener(nint owner, Action changed, Action shortcutPressed)
         {
             this.changed = changed;
+            this.shortcutPressed = shortcutPressed;
             AssignHandle(owner);
             if (!AddClipboardFormatListener(Handle))
             {
@@ -559,18 +622,47 @@ internal sealed class HistoryWidget : IDisposable
             }
         }
 
+        internal void ConfigureShortcut(ClipboardShortcut? value)
+        {
+            if (Shortcut == value)
+                return;
+            if (Shortcut is not null)
+            {
+                UnregisterHotKey(Handle, ShortcutId);
+                Shortcut = null;
+            }
+            if (value is not { } shortcut)
+                return;
+            if (RegisterHotKey(Handle, ShortcutId, (uint)shortcut.Modifiers | NoRepeat, (uint)shortcut.Key))
+                Shortcut = shortcut;
+            else
+                Trace.TraceWarning($"Clipboard hotkey: {new Win32Exception().Message}");
+        }
+
         protected override void WndProc(ref Message message)
         {
             if (message.Msg == UpdateMessage)
                 changed();
+            else if (message.Msg == HotkeyMessage && message.WParam == ShortcutId && Shortcut is { } shortcut &&
+                ((uint)(nuint)message.LParam & 0xffff000f) == ((uint)shortcut.Key << 16 | (uint)shortcut.Modifiers))
+                shortcutPressed();
             base.WndProc(ref message);
         }
 
         public void Dispose()
         {
+            ConfigureShortcut(null);
             RemoveClipboardFormatListener(Handle);
             ReleaseHandle();
         }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool UnregisterHotKey(nint window, int id);
     }
 
     private sealed class CaptureWorker : IDisposable

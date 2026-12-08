@@ -2,8 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace PixelThumbs;
 
-
-
 public static class PreviewService
 {
     public static Bitmap RenderSample(int size, ThumbnailStyle style) => MeshRenderer.RenderSample(size, style);
@@ -27,8 +25,8 @@ public static class PreviewService
     {
         if (!SettingsStore.Load().ThumbnailsWidgetEnabled)
             return Task.FromResult(0);
-        var items = paths.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return Task.Run(() => items.Count(path => ShellViews.Refresh(path)));
+        var items = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return Task.Run(() => items.Count(path => File.Exists(path) && ShellViews.Refresh(path)));
     }
 
     internal static string FailureMessage(RenderFailure failure) => failure switch
@@ -57,7 +55,7 @@ internal static class ShellViews
 
     internal static void NotifyAssociations() => SHChangeNotify(AssociationsChanged, 0, null, 0);
 
-    internal static bool Refresh(string path, CancellationToken cancellation = default)
+    internal static bool Refresh(string path)
     {
         nint shellItem = 0;
         nint bitmap = 0;
@@ -71,8 +69,6 @@ internal static class ShellViews
             bool updated = false;
             foreach (uint size in CommonThumbnailSizes)
             {
-                if (cancellation.IsCancellationRequested)
-                    break;
                 updated |= cache.GetThumbnail(shellItem, size, ForceExtraction, out bitmap, 0, 0) >= 0 && bitmap != 0;
                 if (bitmap != 0)
                 {

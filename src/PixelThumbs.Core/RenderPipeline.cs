@@ -37,7 +37,7 @@ public static class RenderPipeline
     {
         source.Position = 0;
         long start = Stopwatch.GetTimestamp();
-        var image = EmbeddedPreview.Read(source, extension, size);
+        using var image = EmbeddedPreview.Read(source, extension, size);
         TimeSpan read = Stopwatch.GetElapsedTime(start);
         start = Stopwatch.GetTimestamp();
         var result = image is null ? null : Compose(image, size, style, applyMargin: true);
@@ -45,11 +45,11 @@ public static class RenderPipeline
         return result;
     }
 
-    private static Bitmap Compose(Bitmap image, int size, ThumbnailStyle style, bool applyMargin)
+    private static Bitmap Compose(Image image, int size, ThumbnailStyle style, bool applyMargin)
     {
-        using (image)
+        var result = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
+        try
         {
-            var result = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
             using var graphics = Graphics.FromImage(result);
             graphics.Clear(style.Transparent ? Color.Transparent : StyleColor(style.BackgroundColor));
             graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -59,6 +59,11 @@ public static class RenderPipeline
             float height = image.Height * scale;
             graphics.DrawImage(image, (size - width) / 2, (size - height) / 2, width, height);
             return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
         }
     }
 
@@ -115,7 +120,7 @@ public static class RenderPipeline
         using var image = Image.FromFile(output);
         if (image.Width != size || image.Height != size)
             return null;
-        return Compose(new Bitmap(image), size, style, applyMargin: false);
+        return Compose(image, size, style, applyMargin: false);
     }
 
     private static Color StyleColor(int rgb) => Color.FromArgb(unchecked((int)0xff000000) | rgb);

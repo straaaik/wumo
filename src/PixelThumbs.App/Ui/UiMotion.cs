@@ -28,7 +28,8 @@ internal static class UiMotion
             Enabled && layer.IsVisible && from != to ? EaseOut(from, to, 150) : null);
     }
 
-    internal static void Enter(FrameworkElement surface, double fromScale, double fromY, int milliseconds)
+    internal static void Enter(FrameworkElement surface, double fromScale, double fromY, int milliseconds,
+        System.Windows.Point? origin = null)
     {
         if (!Enabled)
             return;
@@ -38,7 +39,7 @@ internal static class UiMotion
         var pose = new TransformGroup();
         pose.Children.Add(scale);
         pose.Children.Add(offset);
-        surface.RenderTransformOrigin = new System.Windows.Point(.5, .5);
+        surface.RenderTransformOrigin = origin ?? new System.Windows.Point(.5, .5);
         surface.RenderTransform = pose;
         surface.BeginAnimation(UIElement.OpacityProperty, EaseOut(0, 1, milliseconds));
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, EaseOut(fromScale, 1, milliseconds));

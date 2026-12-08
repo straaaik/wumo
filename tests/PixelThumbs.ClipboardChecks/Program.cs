@@ -14,7 +14,11 @@ static int Run(string[] args)
     Exception? failure = null;
     var sta = new Thread(() =>
     {
-        try { NativeChecks.CheckTransfer(); }
+        try
+        {
+            NativeChecks.CheckTransfer();
+            CheckJournal();
+        }
         catch (Exception error) { failure = error; }
     });
     sta.SetApartmentState(ApartmentState.STA);
@@ -29,27 +33,104 @@ static void CheckHistory()
 {
     var defaults = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{}")!.ClipboardHistory;
     Require(!defaults.Enabled && defaults.Types == ClipboardKind.All && !defaults.KeepBetweenSessions &&
-        defaults.Edge == ClipboardEdge.Right && defaults.ExpireHours == 0, "existing profile defaults");
+        !defaults.AnonymousEnabled && defaults.AnonymousCategories == ClipboardPrivacyCategory.All && defaults.AnonymousShortcut is null &&
+        defaults.Edge == ClipboardEdge.Right && defaults.ExpireHours == 0 &&
+        defaults.CopyFeedback == ClipboardCopyFeedback.Animation && defaults.MascotSize == ClipboardMascotSize.Large,
+        "existing profile defaults");
+    Require(new ClipboardHistoryOptions { CopyFeedback = (ClipboardCopyFeedback)99 }.Normalize().CopyFeedback ==
+        ClipboardCopyFeedback.Animation, "invalid copy feedback falls back to the default");
+    var legacy = System.Text.Json.JsonSerializer.Deserialize<ClipboardHistoryOptions>("""{"CopyFeedback":1,"MascotSize":99}""")!.Normalize();
+    Require(legacy.CopyFeedback == ClipboardCopyFeedback.Animation && legacy.MascotSize == ClipboardMascotSize.Large,
+        "the former file-catch choice becomes automatic and invalid mascot sizes use the default");
+    var invalidPrivacy = new ClipboardHistoryOptions
+    {
+        AnonymousEnabled = true,
+        AnonymousCategories = (ClipboardPrivacyCategory)128,
+        AnonymousShortcut = new(ClipboardShortcutModifiers.Shift, 'A')
+    }.Normalize();
+    Require(invalidPrivacy.AnonymousEnabled && invalidPrivacy.AnonymousCategories == ClipboardPrivacyCategory.All &&
+        invalidPrivacy.AnonymousShortcut is null, "invalid privacy settings fall back to blocking every category and no shortcut");
+    var legacyPrivacy = System.Text.Json.JsonSerializer.Deserialize<ClipboardHistoryOptions>("""{"AnonymousEnabled":true,"AnonymousCategory":1}""")!.Normalize();
+    Require(legacyPrivacy.AnonymousEnabled && legacyPrivacy.LegacyAnonymousCategory is null &&
+        legacyPrivacy.AnonymousCategories == (ClipboardPrivacyCategory.Text | ClipboardPrivacyCategory.Links),
+        "legacy text-and-links settings become two exclusions");
 
     var history = new HistoryStore(maxBytes: 86, maxEntries: 3);
     var time = new DateTime(2026, 11, 21, 12, 0, 0);
     history.Add(Item(ClipboardKind.Image, "first"), time);
     history.Add(Item(ClipboardKind.Text, "text"), time.AddMinutes(2));
     history.Add(Item(ClipboardKind.Image, "second"), time.AddMinutes(4));
-    var late = history.Add(Item(ClipboardKind.Image, "first"), time.AddMinutes(10));
+    var late = history.Add(Item(ClipboardKind.Image, "first"), time.AddMinutes(10))!;
     Require(late.Copies == 2 && history.Entries.Count == 3 &&
         ReferenceEquals(history.Entries[0], late) && history.Entries.Count(entry => entry.Item.Key == "first") == 1, "deduplicate and move to newest");
 
     history.Add(Item(ClipboardKind.Image, "third", 48), time.AddMinutes(11));
     Require(history.Entries.Count == 2 && history.Bytes == 84, "byte eviction");
+    var oversized = Item(ClipboardKind.Image, "third", 100);
+    Require(history.Add(oversized, time.AddMinutes(12)) is null, "reject an oversized replacement");
+    history.AddOlder(new(oversized, time.AddMinutes(13)));
+    Require(history.Entries.Count == 2 && history.Bytes == 84 &&
+        ReferenceEquals(history.Entries[1], late), "an oversized item preserves the existing history");
     var link = ClipboardCapture.FromDrop(new([], "https://example.net/reference"))!;
     Require(ShelfFilters.Matches(link, ShelfFilter.Links, "REFERENCE") &&
         !ShelfFilters.Matches(link, ShelfFilter.Text, ""), "category and case-insensitive link search");
     var longText = ClipboardCapture.FromDrop(new([], new string('x', 400) + "needle"))!;
     Require(ShelfFilters.Matches(longText, ShelfFilter.Text, "needle"), "search past the card preview");
+    // CF_TEXT may come from an application using a different code page from Wumo.
+    System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+    var japanese = new ClipboardPayload(1, -1, System.Text.Encoding.GetEncoding(932).GetBytes("日本語\0"));
+    var locale = new ClipboardPayload(16, -1, BitConverter.GetBytes(0x0411));
+    Require(ClipboardCapture.ReadText([japanese, locale], 2) == "日本", "ANSI locale and multibyte preview length");
+    string address = "https://example.net/" + new string('x', 400);
+    string sentence = address + " follow up tomorrow";
+    Require(ShelfFilters.Category(ClipboardCapture.FromDrop(new([], address))!) == ShelfFilter.Links &&
+        ShelfFilters.Category(ClipboardCapture.FromDrop(new([], sentence))!) == ShelfFilter.Text, "links use the full text");
+    var exclusions = new ClipboardHistoryOptions
+    {
+        AnonymousEnabled = true, AnonymousCategories = ClipboardPrivacyCategory.Text
+    };
+    var drop = new System.Windows.DataObject(System.Windows.DataFormats.UnicodeText, sentence);
+    Require(ClipboardDrop.Read(drop, exclusions) is null, "excluded text cannot pass as a truncated link");
     history.Clear();
     Require(history.Entries.Count == 0 && history.Bytes == 0, "clear history");
     Console.WriteLine("Clipboard shelf defaults, deduplication, limits, filters and full-text search passed.");
+}
+
+static void CheckJournal()
+{
+    var directory = System.IO.Directory.CreateTempSubdirectory("WumoJournal-");
+    string file = System.IO.Path.Combine(directory.FullName, "nested", "history.dat");
+    var journal = new HistoryJournal(file);
+    try
+    {
+        journal.Delete();
+        var entry = new HistoryEntry(ClipboardCapture.FromDrop(new([], "journal round trip"))!, DateTime.UtcNow);
+        journal.Save([entry]);
+        Require(journal.Load() is [var loaded] && loaded.Item.Label == entry.Item.Label, "encrypted history round trip");
+        byte[] content = System.IO.File.ReadAllBytes(file);
+        System.IO.File.WriteAllBytes(file, content[..^1]);
+        try
+        {
+            journal.Load();
+            throw new InvalidOperationException("The journal accepted a truncated record.");
+        }
+        catch (System.IO.EndOfStreamException) { }
+        content[^1] ^= 0x80;
+        System.IO.File.WriteAllBytes(file, content);
+        try
+        {
+            journal.Load();
+            throw new InvalidOperationException("The journal accepted damaged encrypted data.");
+        }
+        catch (System.IO.InvalidDataException) { }
+        string[] paths = Enumerable.Range(0, 100_001).Select(i => $@"C:\files\{i}").ToArray();
+        var files = new HistoryEntry(ClipboardCapture.FromDrop(new(paths))!, DateTime.UtcNow);
+        journal.Save([entry, files]);
+        var restored = journal.Load();
+        Require(restored.Length == 2 && restored[1].Item.Paths.SequenceEqual(paths), "large file drop survives restart");
+        Console.WriteLine("Encrypted clipboard journal, truncation and damaged records passed.");
+    }
+    finally { directory.Delete(recursive: true); }
 }
 
 static ClipboardItem Item(ClipboardKind kind, string key, int bytes = 16) =>
@@ -69,6 +150,17 @@ static void CheckShelfMotion()
         ShelfMotion.Travel(beforeReverse.Progress, 0, beforeReverse.Velocity, closeDuration, closeDuration) == (0d, 0d),
         "interrupted shelf motion preserves position and velocity before turning and settling");
 
+    var traveling = ShelfMotion.SelectionSpring(0, 0, 3, .06);
+    var reversed = ShelfMotion.SelectionSpring(traveling.Position, traveling.Velocity, 0, 0);
+    var highlightRebound = ShelfMotion.SelectionSpring(0, 0, 3, .14);
+    var resting = ShelfMotion.SelectionSpring(0, 0, 3, .4);
+    Require(traveling.Position is > 0 and < 3 && traveling.Velocity > 0 &&
+        Math.Abs(reversed.Position - traveling.Position) < 1e-9 &&
+        Math.Abs(reversed.Velocity - traveling.Velocity) < 1e-9 &&
+        highlightRebound.Position is > 3 and < 3.3 &&
+        Math.Abs(resting.Position - 3) < .005 && Math.Abs(resting.Velocity) < .1,
+        "category highlight travels, rebounds gently and preserves momentum when redirected");
+
     foreach (var edge in Enum.GetValues<ClipboardEdge>())
     {
         var layout = ShelfMotion.Layout;
@@ -80,22 +172,37 @@ static void CheckShelfMotion()
         var copied = ShelfMotion.Frame(width, height, edge, 0, 1);
         var copyPeak = ShelfMotion.Frame(width, height, edge, 0, ShelfMotion.CopyAmplitude(163, 0));
         var opened = ShelfMotion.Frame(width, height, edge, 1);
-        Require((horizontal ? closed.Bounds.Height : closed.Bounds.Width) == 12 &&
+        Require((horizontal ? closed.Bounds.Height : closed.Bounds.Width) == 2 &&
+            (horizontal ? closed.Bounds.Width : closed.Bounds.Height) == 250 &&
             (horizontal ? copied.Bounds.Height : copied.Bounds.Width) == 29 &&
-            (horizontal ? copied.Bounds.Width : copied.Bounds.Height) == 104 &&
-            copyPeak.Bounds.Width > copied.Bounds.Width && copyPeak.Bounds.Height > copied.Bounds.Height &&
+            (horizontal ? copied.Bounds.Width : copied.Bounds.Height) == 60 &&
+            (horizontal ? copyPeak.Bounds.Width : copyPeak.Bounds.Height) == 60 &&
+            (horizontal ? copyPeak.Bounds.Height : copyPeak.Bounds.Width) >
+            (horizontal ? copied.Bounds.Height : copied.Bounds.Width) &&
             closed.ToolbarOpacity == 0 && closed.BodyOpacity == 0 && copied.ToolbarOpacity == 0 &&
             opened.Bounds.Width == width && opened.Bounds.Height == height &&
             opened.ToolbarOpacity == 1 && opened.BodyOpacity == 1 &&
             opened.ToolbarOffset.Length == 0 && opened.BodyOffset.Length == 0,
-            "the copy pulse overshoots its resting size and leaves the panel closed");
+            "the copy pulse keeps a sixty-pixel span and overshoots only in depth");
         Require(ShelfMotion.Frame(width, height, edge, 1, 1) == opened, "the copy pulse does not resize an open panel");
+        foreach (var folding in new[] { ShelfMotion.Frame(width, height, edge, .12),
+                     ShelfMotion.Frame(width, height, edge, 0, .11, copyTabDepth: 53) })
+        {
+            double foldDepth = horizontal ? folding.Bounds.Height : folding.Bounds.Width;
+            double foldSpan = horizontal ? folding.Bounds.Width : folding.Bounds.Height;
+            Require(foldDepth == ShelfMotion.RestingTabDepth &&
+                foldSpan is > ShelfMotion.ActiveTabSpan and < ShelfMotion.RestingTabSpan,
+                "the strip folds and unfolds at resting depth before or after a drop");
+        }
         var drop = ShelfMotion.Frame(width, height, edge, .25);
         var release = ShelfMotion.Frame(width, height, edge, .55);
         var rebound = ShelfMotion.Frame(width, height, edge, .83);
         double depth = horizontal ? height : width;
         double reboundDepth = horizontal ? rebound.Bounds.Height : rebound.Bounds.Width;
-        Require((horizontal ? drop.Bounds.Width : drop.Bounds.Height) == 78 &&
+        var largeCopy = ShelfMotion.Frame(width, height, edge, 0, 1, copyTabDepth: 53);
+        Require((horizontal ? largeCopy.Bounds.Height : largeCopy.Bounds.Width) == 53,
+            "copy confirmation can grow to fit a larger mascot");
+        Require((horizontal ? drop.Bounds.Width : drop.Bounds.Height) == 60 &&
             (horizontal ? drop.Bounds.Height : drop.Bounds.Width) < depth * .25 &&
             drop.Contour.SideInset < drop.Contour.Shoulder / 2 &&
             (horizontal ? release.Bounds.Height : release.Bounds.Width) > depth * .7 &&

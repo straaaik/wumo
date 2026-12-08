@@ -25,8 +25,43 @@ if (modelArgument >= 0 && modelArgument + 1 < args.Length)
 
 Check("OBJ concave face", () => CheckPolygon(".obj", Obj));
 Check("PLY concave face", () => CheckPolygon(".ply", Ply));
+Check("OBJ with small coordinates renders at the same scale", () =>
+{
+    using var regular = Text("v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n");
+    using var tiny = Text("v 0 0 0\nv 2e-24 0 0\nv 0 2e-24 0\nf 1 2 3\n");
+    using var expected = Render(regular, ".obj", style);
+    using var actual = Render(tiny, ".obj", style);
+    Require(actual.GetPixel(192, 320).A == expected.GetPixel(192, 320).A && actual.GetPixel(192, 320).A > 0,
+        "Scaling down the source coordinates removed the visible surface.");
+});
 Check("G-code prefers the larger tail preview", () => CheckGCode(corruptTail: false));
 Check("G-code skips a corrupt tail preview", () => CheckGCode(corruptTail: true));
+Check("G-code recognizes an explicit PNG thumbnail", () =>
+{
+    using var input = Text(Thumbnail(32, Color.Red).Replace("thumbnail ", "thumbnail_PNG "));
+    using var image = worker ? RenderThroughWorker(input, ".gcode", style, 128) : EmbeddedPreview.Read(input, ".gcode", 128);
+    Require(image is not null && image.GetPixel(64, 64).R == 255, "The PNG thumbnail was skipped.");
+});
+Check("glTF with a padded inline buffer and source material", () =>
+{
+    using var payload = new MemoryStream();
+    using (var data = new BinaryWriter(payload, Encoding.UTF8, leaveOpen: true))
+    {
+        foreach (float coordinate in new float[] { 0, 0, 0, 2, 0, 0, 0, 2, 0 })
+            data.Write(coordinate);
+        data.Write((byte)0);
+    }
+    string encoded = Convert.ToBase64String(payload.ToArray());
+    using var input = Text($$"""
+        {"asset":{"version":"2.0"},"buffers":[{"byteLength":37,"uri":"data:application/octet-stream;base64,{{encoded}}"}],
+         "bufferViews":[{"buffer":0,"byteLength":36}],
+         "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+         "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]} }],
+         "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}]}
+        """);
+    using var image = Render(input, ".gltf", style with { UseSourceColors = true });
+    Require(image.GetPixel(192, 320).ToArgb() == Color.Red.ToArgb(), "The red triangle is missing.");
+});
 Check("G-code ignores markers in partial lines", CheckGCodeCutoffs);
 Check("G-code without a preview", () =>
 {

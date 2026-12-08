@@ -138,7 +138,7 @@ internal static class ClipboardImages
             return thumbnail;
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or NotSupportedException or
-            FormatException or IOException or OverflowException or System.Runtime.InteropServices.COMException)
+            FormatException or IOException or InvalidDataException or OverflowException or System.Runtime.InteropServices.COMException)
         {
             return null;
         }

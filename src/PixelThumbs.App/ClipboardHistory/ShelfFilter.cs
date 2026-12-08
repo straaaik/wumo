@@ -4,18 +4,26 @@ internal enum ShelfFilter { All, Text, Links, Images, Files, Other }
 
 internal static class ShelfFilters
 {
+    internal const int MaxLinkLength = 65_536;
+
     internal static ShelfFilter Category(ClipboardItem item) => item.Kind switch
     {
         ClipboardKind.Image => ShelfFilter.Images,
         ClipboardKind.Files => ShelfFilter.Files,
         ClipboardKind.Other => ShelfFilter.Other,
-        _ => item.Payloads.Any(part => part.Format == ClipboardNative.Url) || IsLink(item.TextPreview)
-            ? ShelfFilter.Links : ShelfFilter.Text
+        _ => ClipboardCapture.IsLink(item.Payloads) ? ShelfFilter.Links : ShelfFilter.Text
     };
 
-    internal static bool IsLink(string? value) =>
-        Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var address) &&
-        address.Scheme is "http" or "https" or "mailto";
+    internal static bool IsLink(string? value) => IsLink(value.AsSpan());
+
+    internal static bool IsLink(ReadOnlySpan<char> value)
+    {
+        value = value.Trim();
+        return value.Length <= MaxLinkLength && (value.StartsWith("https:", StringComparison.OrdinalIgnoreCase) ||
+            value.StartsWith("http:", StringComparison.OrdinalIgnoreCase) ||
+            value.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) &&
+            Uri.TryCreate(value.ToString(), UriKind.Absolute, out var address) && address.IsWellFormedOriginalString();
+    }
 
     internal static bool Matches(ClipboardItem item, ShelfFilter filter, string query) =>
         (filter == ShelfFilter.All || Category(item) == filter) &&

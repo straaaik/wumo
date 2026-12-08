@@ -29,6 +29,8 @@ internal static class PackageVerification
             Require(systemCopy == MachineInstallation.EnsureProtectedCopy(source, root), "The protected copy was not reused.");
             string runtimeFile = Path.Combine("f3d", "bin", "f3d.exe");
             Require(File.Exists(Path.Combine(systemCopy, runtimeFile)), "The protected copy omitted F3D.");
+            foreach (string license in new[] { @"fonts\Inter-OFL.txt", @"fonts\JetBrainsMono-OFL.txt", @"Ui\Lucide-LICENSE.txt" })
+                Require(File.Exists(Path.Combine(systemCopy, license)), $"The protected copy omitted {license}.");
 
             string stl = Path.Combine(directory.FullName, "triangle.stl");
             File.WriteAllText(stl, """

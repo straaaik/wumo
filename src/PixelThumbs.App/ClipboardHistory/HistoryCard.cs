@@ -17,8 +17,9 @@ internal static class HistoryCard
         Point? start = null;
         card.PreviewMouseLeftButtonDown += (_, e) =>
         {
+            if (!card.CaptureMouse())
+                return;
             start = e.GetPosition(card);
-            card.CaptureMouse();
             e.Handled = true;
         };
         card.PreviewMouseMove += (_, e) =>
@@ -40,15 +41,24 @@ internal static class HistoryCard
             start = null;
             card.ReleaseMouseCapture();
             e.Handled = true;
-            restore();
+            if (new Rect(card.RenderSize).Contains(e.GetPosition(card)))
+                restore();
         };
         card.LostMouseCapture += (_, _) => start = null;
+        card.DataContextChanged += (_, _) =>
+        {
+            if (start is null)
+                return;
+            start = null;
+            card.ReleaseMouseCapture();
+        };
         card.KeyDown += (_, e) =>
         {
             if (e.Key is Key.Enter or Key.Space)
             {
                 e.Handled = true;
-                restore();
+                if (!e.IsRepeat)
+                    restore();
             }
         };
 

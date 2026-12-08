@@ -114,6 +114,8 @@
                         <Grid>
                             <Border x:Name="hoverTint" Background="{StaticResource Line}" CornerRadius="3"
                                     Opacity="0" IsHitTestVisible="False"/>
+                            <Border x:Name="pressTint" Background="{StaticResource Frame}" CornerRadius="3"
+                                    Opacity="0" IsHitTestVisible="False"/>
                             <StackPanel Margin="{TemplateBinding Padding}" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <TextBlock x:Name="opening" Text="[" Foreground="{StaticResource Quiet}" Margin="0,0,4,0"/>
                                 <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
@@ -133,9 +135,7 @@
                             <Setter TargetName="opening" Property="Foreground" Value="{StaticResource Cyan}"/>
                             <Setter TargetName="closing" Property="Foreground" Value="{StaticResource Cyan}"/>
                         </MultiTrigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="frame" Property="Background" Value="{StaticResource HoverLine}"/>
-                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="pressTint" Property="Opacity" Value="1"/></Trigger>
                         <Trigger Property="Tag" Value="Active">
                             <Setter Property="Foreground" Value="{StaticResource Sand}"/>
                             <Setter Property="FontWeight" Value="Bold"/>
@@ -155,6 +155,7 @@
                             <Setter TargetName="frame" Property="Background" Value="{StaticResource Sand}"/>
                             <Setter TargetName="frame" Property="BorderBrush" Value="{StaticResource Sand}"/>
                             <Setter TargetName="hoverTint" Property="Background" Value="#180A0A0A"/>
+                            <Setter TargetName="pressTint" Property="Background" Value="#260A0A0A"/>
                             <Setter TargetName="opening" Property="Visibility" Value="Collapsed"/>
                             <Setter TargetName="closing" Property="Visibility" Value="Collapsed"/>
                         </Trigger>
@@ -179,7 +180,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border Background="Transparent" CornerRadius="20"/>
+                    <Border Background="Transparent" CornerRadius="15"/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -188,14 +189,15 @@
     <Style x:Key="WidgetSwitch" TargetType="ui:WidgetSwitch">
         <Style.Resources>
             <Style x:Key="WidgetTitle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="12"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="FontSize" Value="11.5"/>
+                <Setter Property="FontWeight" Value="Medium"/>
                 <Setter Property="Foreground" Value="{StaticResource Sand}"/>
                 <Setter Property="TextAlignment" Value="Center"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
             </Style>
         </Style.Resources>
-        <Setter Property="MinHeight" Value="74"/>
+        <Setter Property="MinHeight" Value="38"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="FlowDirection" Value="LeftToRight"/>
         <Setter Property="Stylus.IsPressAndHoldEnabled" Value="False"/>
@@ -204,116 +206,38 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ui:WidgetSwitch">
                     <Grid x:Name="PART_Track">
-                        <Grid x:Name="PART_Scene" IsHitTestVisible="False">
-                            <Grid Height="40">
-                                <Border Background="{StaticResource Raised}" CornerRadius="20">
-                                    <Border.Effect><DropShadowEffect Color="Black" BlurRadius="14" ShadowDepth="5" Opacity="0.62"/></Border.Effect>
-                                </Border>
-                                <Border Background="{StaticResource Sand}" Margin="8,8,8,-3" CornerRadius="18" Opacity="0.16">
-                                    <Border.Effect><BlurEffect Radius="12"/></Border.Effect>
-                                </Border>
-                                <Grid Opacity="0.28">
-                                    <Border Background="{StaticResource Rose}" CornerRadius="20"/>
-                                    <Border x:Name="PART_OnTint" Background="{StaticResource Green}" CornerRadius="20" Opacity="0"/>
-                                </Grid>
-                                <Border CornerRadius="20">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#3AD2CCBB" Offset="0"/>
-                                            <GradientStop Color="#0CD2CCBB" Offset="0.20"/>
-                                            <GradientStop Color="#00000000" Offset="0.44"/>
-                                            <GradientStop Color="#58000000" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                                <Border CornerRadius="20" BorderThickness="0.8">
-                                    <Border.BorderBrush>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.25,1">
-                                            <GradientStop Color="#93D2CCBB" Offset="0"/>
-                                            <GradientStop Color="#23D2CCBB" Offset="0.47"/>
-                                            <GradientStop Color="#66000000" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.BorderBrush>
-                                </Border>
-                                <TextBlock x:Name="PART_OffTitle" Margin="60,0,6,0" Style="{StaticResource WidgetTitle}"
-                                           Text="{Binding Content.Content, RelativeSource={RelativeSource TemplatedParent}}"/>
-                                <TextBlock x:Name="PART_OnTitle" Margin="6,0,60,0" Style="{StaticResource WidgetTitle}"
-                                           Text="{Binding Content.Content, RelativeSource={RelativeSource TemplatedParent}}" Opacity="0"/>
+                        <Grid x:Name="PART_Fill" IsHitTestVisible="False">
+                            <Grid Opacity="0.13">
+                                <Border Background="{StaticResource Rose}"/>
+                                <Border x:Name="PART_OnTint" Background="{StaticResource Green}" Opacity="0"/>
                             </Grid>
+                            <Border x:Name="selectionTint" Background="{StaticResource Sand}" Opacity="0"/>
+                            <Border x:Name="interactionTint" Background="{StaticResource Sand}" Opacity="0"/>
                         </Grid>
-                        <ContentPresenter Height="40" VerticalAlignment="Center"/>
-                        <Border x:Name="outline" Height="40" BorderThickness="1" BorderBrush="Transparent" CornerRadius="20" IsHitTestVisible="False"/>
-                        <Grid x:Name="PART_Thumb" Width="64" Height="74" Margin="-4,0" HorizontalAlignment="Left"
-                              VerticalAlignment="Center" Background="Transparent" Cursor="Hand"
+                        <Grid Height="{x:Static ui:WidgetSwitch.RailHeight}" IsHitTestVisible="False">
+                            <TextBlock x:Name="PART_OffTitle" Margin="44,0,8,0" Style="{StaticResource WidgetTitle}"
+                                       Text="{Binding Content.Content, RelativeSource={RelativeSource TemplatedParent}}"/>
+                            <TextBlock x:Name="PART_OnTitle" Margin="8,0,44,0" Style="{StaticResource WidgetTitle}"
+                                       Text="{Binding Content.Content, RelativeSource={RelativeSource TemplatedParent}}" Opacity="0"/>
+                        </Grid>
+                        <ContentPresenter Height="{x:Static ui:WidgetSwitch.RailHeight}" VerticalAlignment="Center"/>
+                        <Grid x:Name="PART_Thumb" Width="{x:Static ui:WidgetSwitch.ThumbDiameter}" Height="{x:Static ui:WidgetSwitch.ThumbDiameter}"
+                              HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" Cursor="Hand"
                               ToolTip="Перетащите вправо, чтобы включить, или влево, чтобы выключить">
-                            <Grid IsHitTestVisible="False">
-                                <Border CornerRadius="30">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.35,1">
-                                            <GradientStop Color="#3CD2CCBB" Offset="0"/>
-                                            <GradientStop Color="#AB20201F" Offset="0.28"/>
-                                            <GradientStop Color="#D1141414" Offset="0.64"/>
-                                            <GradientStop Color="#52534F49" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                    <Border.Effect><DropShadowEffect Color="Black" BlurRadius="15" ShadowDepth="5" Opacity="0.42"/></Border.Effect>
-                                </Border>
-                                <Border x:Name="PART_Lens" CornerRadius="30" Opacity="0.92"/>
-                                <Border CornerRadius="30" BorderThickness="0.9">
-                                    <Border.BorderBrush>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.65,1">
-                                            <GradientStop Color="#EAF8F2E3" Offset="0"/>
-                                            <GradientStop Color="#38D2CCBB" Offset="0.36"/>
-                                            <GradientStop Color="#2CD2CCBB" Offset="0.71"/>
-                                            <GradientStop Color="#A9E9E1CD" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.BorderBrush>
-                                </Border>
-                                <Path Data="M6,17 C12,6 21,2 32,2 C43,2 52,6 58,17 Q60,20 53,20 H11 Q4,20 6,17 Z">
-                                    <Path.Fill>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#05D2CCBB" Offset="0"/>
-                                            <GradientStop Color="#52D2CCBB" Offset="0.85"/>
-                                            <GradientStop Color="#24D2CCBB" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Path.Fill>
-                                </Path>
-                                <Path Data="M6,57 Q4,54 11,54 H53 Q60,54 58,57 C52,68 43,72 32,72 C21,72 12,68 6,57 Z">
-                                    <Path.Fill>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#33D2CCBB" Offset="0"/>
-                                            <GradientStop Color="#77D2CCBB" Offset="0.19"/>
-                                            <GradientStop Color="#08D2CCBB" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Path.Fill>
-                                </Path>
-                                <Ellipse Width="44" Height="44">
-                                    <Ellipse.Fill>
-                                        <RadialGradientBrush>
-                                            <GradientStop Color="#60D2CCBB" Offset="0"/>
-                                            <GradientStop Color="#16D2CCBB" Offset="0.58"/>
-                                            <GradientStop Color="#00D2CCBB" Offset="1"/>
-                                        </RadialGradientBrush>
-                                    </Ellipse.Fill>
-                                </Ellipse>
-                                <Canvas Width="24" Height="24">
-                                    <Path x:Name="PART_OffIcon" Data="{DynamicResource PowerIcon}" Stroke="#FFF8E9" StrokeThickness="2.35"
-                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                    <Path x:Name="PART_OnIcon" Data="{DynamicResource CheckIcon}" Stroke="#FFF8E9" StrokeThickness="2.7"
-                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Opacity="0"/>
-                                </Canvas>
-                            </Grid>
+                            <Ellipse Fill="{StaticResource Sand}" IsHitTestVisible="False"/>
                         </Grid>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Content.IsChecked, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
-                            <Setter TargetName="outline" Property="BorderBrush" Value="{StaticResource FocusLine}"/>
+                        <DataTrigger Binding="{Binding Content.IsChecked, RelativeSource={RelativeSource Self}}" Value="True">
+                            <Setter TargetName="selectionTint" Property="Opacity" Value="0.18"/>
+                            <Setter TargetName="PART_OffTitle" Property="FontWeight" Value="SemiBold"/>
+                            <Setter TargetName="PART_OnTitle" Property="FontWeight" Value="SemiBold"/>
                         </DataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="outline" Property="BorderBrush" Value="{StaticResource FocusLine}"/>
+                            <Setter TargetName="interactionTint" Property="Opacity" Value="0.05"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                            <Setter TargetName="outline" Property="BorderBrush" Value="{StaticResource Cyan}"/>
+                            <Setter TargetName="interactionTint" Property="Opacity" Value="0.1"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="PART_Track" Property="Opacity" Value="0.5"/>

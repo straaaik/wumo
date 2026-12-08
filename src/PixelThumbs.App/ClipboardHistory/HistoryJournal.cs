@@ -7,7 +7,8 @@ namespace PixelThumbs.ClipboardHistory;
 internal sealed class HistoryJournal(string filename)
 {
     private const uint Magic = 0x31435357; // WSC1
-    private const int FileLimit = HistoryStore.MaxBytes + 2 * 1024 * 1024;
+    // BinaryWriter stores strings as UTF-8. A UTF-16 code unit can take three bytes on disk.
+    private const int FileLimit = HistoryStore.MaxBytes * 3 / 2 + 2 * 1024 * 1024;
 
     internal HistoryEntry[] Load()
     {
@@ -23,7 +24,7 @@ internal sealed class HistoryJournal(string filename)
             var items = new HistoryEntry[count];
             for (int i = 0; i < count; i++)
             {
-                byte[] cipher = reader.ReadBytes(Count(reader, FileLimit));
+                byte[] cipher = ReadBlock(reader, FileLimit);
                 using var plain = new MemoryStream(Protect(cipher, cipher.Length, decrypt: true), writable: false);
                 using var item = new BinaryReader(plain);
                 items[i] = ReadItem(item);
@@ -65,10 +66,18 @@ internal sealed class HistoryJournal(string filename)
             }
             File.Move(stage, filename, overwrite: true);
         }
-        finally { File.Delete(stage); }
+        finally
+        {
+            try { File.Delete(stage); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
     }
 
-    internal void Delete() => File.Delete(filename);
+    internal void Delete()
+    {
+        try { File.Delete(filename); }
+        catch (DirectoryNotFoundException) { }
+    }
 
     private static void WriteItem(BinaryWriter writer, HistoryEntry entry)
     {
@@ -109,9 +118,12 @@ internal sealed class HistoryJournal(string filename)
         int copies = Math.Max(1, reader.ReadInt32());
         string key = reader.ReadString(), label = reader.ReadString(), preview = reader.ReadString();
         bool incomplete = reader.ReadBoolean();
-        var paths = new string[Count(reader, 100_000)];
-        for (int i = 0; i < paths.Length; i++)
-            paths[i] = reader.ReadString();
+        int pathCount = Count(reader, HistoryStore.MaxBytes / IntPtr.Size);
+        if (pathCount > reader.BaseStream.Length - reader.BaseStream.Position)
+            throw new EndOfStreamException();
+        var paths = new List<string>(Math.Min(pathCount, 1024));
+        for (int i = 0; i < pathCount; i++)
+            paths.Add(reader.ReadString());
         var payloads = new ClipboardPayload[Count(reader, 1200)];
         int imageIndex = reader.ReadInt32();
         for (int i = 0; i < payloads.Length; i++)
@@ -119,14 +131,13 @@ internal sealed class HistoryJournal(string filename)
             uint format = reader.ReadBoolean() ? RegisterClipboardFormat(reader.ReadString()) : reader.ReadUInt32();
             int index = reader.ReadInt32();
             bool stream = reader.ReadBoolean();
-            int length = Count(reader, HistoryStore.MaxBytes);
-            byte[] bytes = reader.ReadBytes(length);
-            if (format == 0 || bytes.Length != length)
+            byte[] bytes = ReadBlock(reader, HistoryStore.MaxBytes);
+            if (format == 0)
                 throw new InvalidDataException();
             payloads[i] = new(format, index, bytes, stream);
         }
         var image = imageIndex >= 0 && imageIndex < payloads.Length ? payloads[imageIndex] : null;
-        return new(new ClipboardItem(kind, key, label, payloads, paths, image is null ? null : ClipboardImages.Thumbnail(image),
+        return new(new ClipboardItem(kind, key, label, payloads, [.. paths], image is null ? null : ClipboardImages.Thumbnail(image),
             image, incomplete, preview.Length > 0 ? preview : null), time, copies);
     }
 
@@ -134,6 +145,15 @@ internal sealed class HistoryJournal(string filename)
     {
         int count = reader.ReadInt32();
         return count >= 0 && count <= maximum ? count : throw new InvalidDataException();
+    }
+
+    private static byte[] ReadBlock(BinaryReader reader, int maximum)
+    {
+        int length = Count(reader, maximum);
+        Stream stream = reader.BaseStream;
+        if (length > stream.Length - stream.Position)
+            throw new EndOfStreamException();
+        return reader.ReadBytes(length);
     }
 
     private static byte[] Protect(byte[] bytes, int length, bool decrypt)
@@ -146,7 +166,14 @@ internal sealed class HistoryJournal(string filename)
                 ? CryptUnprotectData(ref input, 0, 0, 0, 0, 1, out var result)
                 : CryptProtectData(ref input, null, 0, 0, 0, 1, out result);
             if (!success)
-                throw new Win32Exception(Marshal.GetLastWin32Error());
+            {
+                var error = new Win32Exception(Marshal.GetLastWin32Error());
+                const int invalidData = 13;
+                const int badData = unchecked((int)0x80090005);
+                if (decrypt && error.NativeErrorCode is invalidData or badData)
+                    throw new InvalidDataException("Запись истории повреждена.", error);
+                throw error;
+            }
             try
             {
                 if (result.Length < 0 || result.Length > FileLimit)

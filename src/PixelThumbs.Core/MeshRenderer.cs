@@ -41,7 +41,9 @@ public static partial class MeshRenderer
 
     internal static bool SupportsMesh(string format) => format is "stl" or "obj" or "3mf" or "ply" or "glb" or "gltf";
 
-    internal static Func<int, ThumbnailStyle, Bitmap?>? PreparePreview(Stream input, string extension)
+    internal delegate Bitmap? PreparedPreview(int size, ThumbnailStyle style, float zoom, bool reducedQuality);
+
+    internal static PreparedPreview? PreparePreview(Stream input, string extension)
     {
         input.Position = 0;
         if (ReadTriangles(input, extension.TrimStart('.')) is not { } triangles)
@@ -50,7 +52,8 @@ public static partial class MeshRenderer
         // Small binary STLs benefit from a single parse. Retain streaming for large files.
         if (triangles is not List<Triangle> && input.Length <= 12 * 1024 * 1024)
             triangles = triangles.ToArray();
-        return (size, style) => Draw(triangles, size, style, Stopwatch.GetTimestamp(), null);
+        return (size, style, zoom, reducedQuality) =>
+            Draw(triangles, size, style, Stopwatch.GetTimestamp(), null, zoom, reducedQuality);
     }
 
     private static IEnumerable<Triangle>? ReadTriangles(Stream input, string format)

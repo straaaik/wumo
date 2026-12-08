@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Security.Cryptography;
@@ -11,6 +12,7 @@ namespace PixelThumbs.ClipboardHistory;
 
 internal static class ClipboardCapture
 {
+    internal const int TextPreviewLength = 280;
     private const int CaptureLimit = HistoryStore.MaxBytes - 256 * 1024;
     private const int MaxFormats = 128;
     private const int MaxVirtualFiles = 1024;
@@ -25,13 +27,14 @@ internal static class ClipboardCapture
         "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard", "ExcludeClipboardContentFromMonitor"
     };
 
-    internal static (uint Sequence, ClipboardItem? Item) Read(uint sequence, ClipboardKind enabled)
+    internal static (uint Sequence, ClipboardItem? Item) Read(uint sequence, ClipboardHistoryOptions options)
     {
         var formats = new List<uint>();
         var parts = new List<ClipboardPayload>();
         string[] paths = [];
         int remaining = CaptureLimit;
         nint owner;
+        ClipboardKind kindAfterCapture;
         if (!OpenClipboard(0))
             return (0, null);
         try
@@ -40,11 +43,12 @@ internal static class ClipboardCapture
                 return (GetClipboardSequenceNumber(), null);
             for (uint format = 0; formats.Count < MaxFormats && (format = EnumClipboardFormats(format)) != 0;)
                 formats.Add(format);
-            if (formats.Contains(ExcludeFromHistory) || formats.Contains(IncludeInHistory) &&
+            if (IsClipboardFormatAvailable(ExcludeFromHistory) || IsClipboardFormatAvailable(IncludeInHistory) &&
                 ReadGlobal(GetClipboardData(IncludeInHistory), 16) is { Length: >= 4 } privacy &&
                 BinaryPrimitives.ReadInt32LittleEndian(privacy) == 0)
                 return (GetClipboardSequenceNumber(), null);
-            if ((Classify(formats) & enabled) == 0)
+            kindAfterCapture = Classify(formats);
+            if ((kindAfterCapture & options.CaptureTypes) == 0)
                 return (GetClipboardSequenceNumber(), null);
             if (formats.Contains(DropFiles))
             {
@@ -52,11 +56,14 @@ internal static class ClipboardCapture
                 if (drop is not null)
                 {
                     paths = ReadPaths(drop);
-                    if (paths.Length > 0)
+                    long bytes = drop.Length + paths.Sum(path => path.Length * 2L);
+                    if (paths.Length > 0 && bytes <= remaining)
                     {
                         parts.Add(new(DropFiles, -1, drop));
-                        remaining -= drop.Length + paths.Sum(path => path.Length * 2);
+                        remaining -= (int)bytes;
                     }
+                    else
+                        paths = [];
                 }
             }
             bool hasDib = false;
@@ -81,7 +88,6 @@ internal static class ClipboardCapture
         }
         finally { CloseClipboard(); }
 
-        var kindAfterCapture = Classify(formats);
         var virtualFiles = parts.FirstOrDefault(part => part.Format == Descriptor || part.Format == AnsiDescriptor);
         bool incomplete = formats.Count == MaxFormats;
         if (paths.Length == 0 && formats.Any(format => format == Contents || format == Descriptor || format == AnsiDescriptor))
@@ -131,6 +137,10 @@ internal static class ClipboardCapture
             if (fallback is not null && fallback.Length <= remaining)
                 parts.Add(new(Unicode, -1, fallback));
         }
+        string? preview = ReadText(parts, TextPreviewLength);
+        if (kindAfterCapture == ClipboardKind.Text && options.AnonymousEnabled &&
+            !options.AllowsTextCapture(formats.Contains(Url) || IsLink(parts)))
+            return (capturedSequence, null);
         var image = parts.FirstOrDefault(part => IsImage(part.Format));
         BitmapSource? thumbnail = image is null ? null : ClipboardImages.Thumbnail(image);
         if (thumbnail is null && image is not null)
@@ -142,13 +152,11 @@ internal static class ClipboardCapture
                     break;
                 }
         }
-        string? preview = ReadText(parts, 280);
         string label = kindAfterCapture switch
         {
             ClipboardKind.Text => preview ?? (parts.Exists(part => part.Format == Url) ? "Ссылка" : "Форматированный текст"),
             ClipboardKind.Image => "Изображение",
-            ClipboardKind.Files when paths.Length == 1 => Path.GetFileName(paths[0].TrimEnd('\\', '/')),
-            ClipboardKind.Files when paths.Length > 1 => $"{paths.Length} объектов",
+            ClipboardKind.Files when paths.Length > 0 => PathLabel(paths),
             ClipboardKind.Files => VirtualLabel(virtualFiles),
             _ => FormatName(formats.First(IsContent))
         };
@@ -202,10 +210,18 @@ internal static class ClipboardCapture
             if (part is null)
                 return null;
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            int codePage = part.Format == Text
-                ? System.Globalization.CultureInfo.CurrentCulture.TextInfo.ANSICodePage
-                : System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage;
-            decoded = Encoding.GetEncoding(codePage).GetString(part.Bytes, 0, Math.Min(part.Bytes.Length, maxChars));
+            var culture = CultureInfo.CurrentCulture;
+            if (parts.FirstOrDefault(candidate => candidate.Format == Locale) is { Bytes.Length: >= 4 } locale)
+            {
+                try { culture = CultureInfo.GetCultureInfo(BinaryPrimitives.ReadInt32LittleEndian(locale.Bytes)); }
+                catch (ArgumentException) { }
+            }
+            var encoding = Encoding.GetEncoding(part.Format == Text ? culture.TextInfo.ANSICodePage : culture.TextInfo.OEMCodePage);
+            int byteCount = maxChars >= part.Bytes.Length ? part.Bytes.Length :
+                Math.Min(part.Bytes.Length, encoding.GetMaxByteCount(maxChars));
+            decoded = encoding.GetString(part.Bytes, 0, byteCount);
+            if (decoded.Length > maxChars)
+                decoded = decoded[..maxChars];
         }
         int end = decoded.IndexOf('\0');
         return end < 0 ? decoded : decoded[..end];
@@ -219,6 +235,18 @@ internal static class ClipboardCapture
         var text = MemoryMarshal.Cast<byte, char>(unicode.Bytes.AsSpan());
         int end = text.IndexOf('\0');
         return (end < 0 ? text : text[..end]).Contains(query.AsSpan(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsLink(IEnumerable<ClipboardPayload> parts)
+    {
+        if (parts.Any(part => part.Format == Url))
+            return true;
+        if (parts.FirstOrDefault(part => part.Format == Unicode) is not { } unicode)
+            return ShelfFilters.IsLink(ReadText(parts, ShelfFilters.MaxLinkLength + 1));
+
+        var text = MemoryMarshal.Cast<byte, char>(unicode.Bytes.AsSpan());
+        int end = text.IndexOf('\0');
+        return ShelfFilters.IsLink(end < 0 ? text : text[..end]);
     }
 
     internal static ClipboardItem? FromDrop(ClipboardDrop source)
@@ -242,9 +270,7 @@ internal static class ClipboardCapture
             foreach (string path in source.Paths)
                 offset += Encoding.Unicode.GetBytes(path.AsSpan(), bytes.AsSpan(offset)) + 2;
             parts.Add(new(DropFiles, -1, bytes));
-            label = source.Paths.Length == 1 ? Path.GetFileName(source.Paths[0].TrimEnd('\\', '/')) : $"{source.Paths.Length} объектов";
-            if (label.Length == 0)
-                label = source.Paths[0];
+            label = PathLabel(source.Paths);
         }
         else if (source.Bitmap is not null || source.Png is not null)
         {
@@ -265,13 +291,21 @@ internal static class ClipboardCapture
             parts.Add(new(Unicode, -1, unicode));
             if (source.Html is { Length: > 0 } html && Encoding.UTF8.GetByteCount(html) + 1L + unicode.Length <= CaptureLimit)
                 parts.Add(new(Html, -1, Encoding.UTF8.GetBytes(html + '\0')));
-            label = preview = source.Text[..Math.Min(280, source.Text.Length)];
+            label = preview = source.Text[..Math.Min(TextPreviewLength, source.Text.Length)];
         }
         else
             return null;
 
         return new ClipboardItem(kind, Fingerprint(kind, 0, parts, image, source.Paths), label,
             [.. parts], source.Paths, thumbnail, image, false, preview);
+    }
+
+    private static string PathLabel(string[] paths)
+    {
+        if (paths.Length > 1)
+            return $"{paths.Length} объектов";
+        string name = Path.GetFileName(paths[0].TrimEnd('\\', '/'));
+        return name.Length > 0 ? name : paths[0];
     }
 
     private static string[] ReadPaths(byte[] bytes)
@@ -286,7 +320,7 @@ internal static class ClipboardCapture
         if (!wide)
         {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            encoding = Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.ANSICodePage);
+            encoding = Encoding.GetEncoding(0);
         }
         var paths = new List<string>();
         int step = wide ? 2 : 1;
@@ -419,8 +453,11 @@ internal static class ClipboardCapture
         int count = BinaryPrimitives.ReadInt32LittleEndian(descriptor.Bytes);
         if (count != 1)
             return $"Виртуальные файлы ({count})";
-        var encoding = descriptor.Format == Descriptor ? Encoding.Unicode : Encoding.Latin1;
-        return encoding.GetString(descriptor.Bytes, 4 + DescriptorPrefix, DescriptorSize(descriptor) - DescriptorPrefix).Split('\0')[0];
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var encoding = descriptor.Format == Descriptor ? Encoding.Unicode : Encoding.GetEncoding(0);
+        string name = encoding.GetString(descriptor.Bytes, 4 + DescriptorPrefix, DescriptorSize(descriptor) - DescriptorPrefix);
+        int end = name.IndexOf('\0');
+        return end < 0 ? name : name[..end];
     }
 
     private static bool TryReadOle(ComDataObject source, uint format, int index, int remaining, out ClipboardPayload part)

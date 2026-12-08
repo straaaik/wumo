@@ -33,7 +33,7 @@ internal static class ClipboardNative
     internal static byte[]? ReadGlobal(nint handle, int limit)
     {
         nuint size = handle == 0 ? 0 : GlobalSize(handle);
-        if (size == 0 || size > (nuint)limit)
+        if (size == 0 || limit <= 0 || size > (nuint)limit)
             return null;
         nint address = GlobalLock(handle);
         if (address == 0)
@@ -83,6 +83,8 @@ internal static class ClipboardNative
     [DllImport("user32.dll")] internal static extern bool CloseClipboard();
     [DllImport("user32.dll")] internal static extern bool EmptyClipboard();
     [DllImport("user32.dll")] internal static extern uint EnumClipboardFormats(uint format);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsClipboardFormatAvailable(uint format);
     [DllImport("user32.dll")] internal static extern nint GetClipboardData(uint format);
     [DllImport("user32.dll")] internal static extern nint SetClipboardData(uint format, nint data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern uint RegisterClipboardFormat(string name);

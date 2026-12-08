@@ -16,8 +16,11 @@ internal static class MachineInstallation
         "PixelThumbs.exe", "PixelThumbs.dll", "PixelThumbs.deps.json", "PixelThumbs.runtimeconfig.json",
         "PixelThumbs.Core.dll", "PixelThumbs.Shell.dll", "PixelThumbs.Shell.comhost.dll",
         "PixelThumbs.Shell.deps.json", "PixelThumbs.Shell.runtimeconfig.json", "zstd.dll", "Zstandard-LICENSE.txt",
-        "OpenSWX-LICENSE.txt"
+        "OpenSWX-LICENSE.txt", @"fonts\Inter-OFL.txt", @"fonts\JetBrainsMono-OFL.txt", @"Ui\Lucide-LICENSE.txt"
     ];
+
+    internal static bool HasPackageFiles(string directory) =>
+        PackageFiles.All(name => File.Exists(Path.Combine(directory, name)));
 
     // An elevated Explorer may ignore HKCU COM classes. Its machine class must point to a protected copy.
     internal static string EnsureProtectedCopy(string source, string? protectedRoot = null)

@@ -53,19 +53,18 @@ internal sealed class ClipboardTransfer : ComDataObject
         offers.Add(new(Contents, 0, TYMED.TYMED_ISTREAM | TYMED.TYMED_HGLOBAL, contents));
     }
 
-    internal static bool Publish(nint owner, ClipboardItem item, ComDataObject transfer, out bool ole)
+    internal bool Publish(nint owner, ClipboardItem item, out bool ole)
     {
         ole = item.Payloads.Any(part => part.Index >= 0 || part.Stream);
         if (ole)
-            return OleSetClipboard(transfer) >= 0;
+            return OleSetClipboard(this) >= 0;
 
-        var available = ((ClipboardTransfer)transfer).offers;
-        var handles = new nint[available.Count];
+        var handles = new nint[offers.Count];
         try
         {
             for (int i = 0; i < handles.Length; i++)
             {
-                var offer = available[i];
+                var offer = offers[i];
                 byte[] bytes = offer.Data();
                 handles[i] = offer.Id == EnhancedMetafile ? SetEnhMetaFileBits((uint)bytes.Length, bytes) : WriteGlobal(bytes);
             }
@@ -77,10 +76,10 @@ internal sealed class ClipboardTransfer : ComDataObject
                     return false;
                 bool wroteContent = false;
                 for (int i = 0; i < handles.Length; i++)
-                    if (handles[i] != 0 && SetClipboardData(available[i].Id, handles[i]) != 0)
+                    if (handles[i] != 0 && SetClipboardData(offers[i].Id, handles[i]) != 0)
                     {
                         handles[i] = 0;
-                        wroteContent |= available[i].Id != DropEffect && available[i].Id != Locale;
+                        wroteContent |= offers[i].Id != DropEffect && offers[i].Id != Locale;
                     }
                 return wroteContent;
             }
@@ -91,7 +90,7 @@ internal sealed class ClipboardTransfer : ComDataObject
             for (int i = 0; i < handles.Length; i++)
                 if (handles[i] != 0)
                 {
-                    if (available[i].Id == EnhancedMetafile)
+                    if (offers[i].Id == EnhancedMetafile)
                         DeleteEnhMetaFile(handles[i]);
                     else
                         GlobalFree(handles[i]);

@@ -154,24 +154,26 @@ internal static class NativeChecks
         byte[] pixel = new byte[4];
         strip.CopyPixels(new Int32Rect(10, 20, 1, 1), pixel, 4, 0);
         Require(pixel[3] == 0, "the invisible part of the collapsed shelf is transparent");
-        strip.CopyPixels(new Int32Rect(strip.PixelWidth - 6, strip.PixelHeight / 2, 1, 1), pixel, 4, 0);
-        var canvasColor = ((SolidColorBrush)shelf.FindResource("Canvas")).Color;
-        Require(pixel.AsSpan().SequenceEqual(new byte[] { canvasColor.B, canvasColor.G, canvasColor.R, canvasColor.A }),
-            "the strip uses the shared Wumo background");
+        strip.CopyPixels(new Int32Rect(strip.PixelWidth - 3, strip.PixelHeight / 2, 1, 1), pixel, 4, 0);
+        Require(pixel[3] == 0, "the resting strip is transparent past its two-pixel depth");
         strip.CopyPixels(new Int32Rect(strip.PixelWidth - 1, strip.PixelHeight / 2, 1, 1), pixel, 4, 0);
+        var canvasColor = ((SolidColorBrush)shelf.FindResource("Canvas")).Color;
         Require(pixel.AsSpan().SequenceEqual(new byte[] { canvasColor.B, canvasColor.G, canvasColor.R, canvasColor.A }),
             "the attached edge has no visible outline");
         Set(owner, (Unicode, Encoding.Unicode.GetBytes("plain\0")));
-        var tabCopied = (FrameworkElement)shelf.FindName("TabCopied");
+        var tabCopied = (System.Windows.Controls.Image)shelf.FindName("TabCopied");
         var root = (FrameworkElement)shelf.Content;
-        await Until(() => tabCopied.Opacity > .9 && root.Clip.Bounds.Width >= 28);
+        await Until(() => tabCopied.Opacity > .9 && root.Clip.Bounds.Width > tabCopied.Width);
         var silhouette = root.Clip.Bounds;
-        Require(!shelf.IsExpanded && tabCopied.ActualWidth >= 20 &&
+        Require(!shelf.IsExpanded && tabCopied.ActualWidth > 24 && tabCopied.Source is BitmapSource &&
+            Math.Abs(silhouette.Height - ShelfMotion.ActiveTabSpan) < .01 &&
             Math.Abs(silhouette.Top + silhouette.Bottom - shelf.Height) < .01,
-            "a real clipboard capture grows the centered tab and shows a larger badge without opening");
-        if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } copyPath)
+            "a real clipboard capture shows the centered mascot within the narrow drop");
+        string? copyPath = Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT");
+        if (copyPath is { Length: > 0 })
             SaveShelf(shelf, copyPath, "copied");
-        await Until(() => tabCopied.Opacity == 0 && Math.Abs(root.Clip.Bounds.Width - 12) < .01);
+        await Until(() => tabCopied.Opacity == 0 && root.Clip.Bounds.Width == ShelfMotion.RestingTabDepth &&
+            root.Clip.Bounds.Height == ShelfMotion.RestingTabSpan);
         shelf.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
         {
             RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent
@@ -184,10 +186,41 @@ internal static class NativeChecks
         var categories = (System.Windows.Controls.ListBox)shelf.FindName("Categories");
         var search = (System.Windows.Controls.TextBox)shelf.FindName("Search");
         var count = (System.Windows.Controls.TextBlock)shelf.FindName("CategoryCount");
-        var copied = (FrameworkElement)shelf.FindName("ToolbarCopied");
+        var copied = (System.Windows.Controls.Image)shelf.FindName("ToolbarCopied");
+        var firstRow = Rows(shelf).Items[0];
+        var poses = new HashSet<ImageSource>();
         Set(owner, (Unicode, Encoding.Unicode.GetBytes("https://example.invalid/page\0")));
-        await Until(() => Rows(shelf).Items.Count == 2 && copied.Opacity > .9);
+        await Until(() =>
+        {
+            if (copied.Opacity > .2 && copied.Source is BitmapSource pose)
+                poses.Add(pose);
+            return Rows(shelf).Items.Count == 2 && copied.Opacity > .9 && poses.Count >= (UiMotion.Enabled ? 2 : 1);
+        });
         Require(tabCopied.Opacity == 0 && count.Text == "2", "expanded copy feedback and all-items count");
+        Require(ReferenceEquals(Rows(shelf).Items[1], firstRow), "a new capture preserves the existing row instance");
+        var entryArea = Rows(shelf).RenderSize;
+        shelf.SetStatus("Запись в буфере обмена");
+        shelf.UpdateLayout();
+        Require(Rows(shelf).RenderSize == entryArea, "shelf status does not move or resize the list");
+        if (copyPath is { Length: > 0 })
+            SaveShelf(shelf, copyPath, "copied-expanded");
+        await Until(() => copied.Opacity > .2 && ReferenceEquals(copied.Source, CopyMascot.FileCatch.Still));
+        if (copyPath is { Length: > 0 })
+            SaveShelf(shelf, copyPath, "copy-feedback-file");
+        double defaultWidth = copied.Width;
+        widget.Configure(enabled with { Edge = ClipboardEdge.Top, MascotSize = ClipboardMascotSize.ExtraLarge });
+        Require(defaultWidth > 36 && copied.Width > defaultWidth && ReferenceEquals(copied.Source, CopyMascot.WebDrop.Still),
+            "the top edge selects the silk drop and a larger size increases its display");
+        shelf.NotifyCopy();
+        await Until(() => copied.Opacity > .9 && copied.Source is BitmapSource);
+        if (copyPath is { Length: > 0 })
+            SaveShelf(shelf, copyPath, "copy-feedback-top-large");
+        widget.Configure(enabled with { CopyFeedback = ClipboardCopyFeedback.Checkmark });
+        shelf.NotifyCopy();
+        await Until(() => copied.Opacity > .9 && copied.Source is DrawingImage);
+        if (copyPath is { Length: > 0 })
+            SaveShelf(shelf, copyPath, "copy-feedback-checkmark");
+        widget.Configure(enabled);
         categories.SelectedIndex = (int)ShelfFilter.Links;
         await Until(() => Cards(shelf).Any(card => HasText(card, "example.invalid") && HasText(card, "https://example.invalid/page")));
         Require(Rows(shelf).Items.Count == 1 && count.Text == "1", "link filter and category count");
@@ -223,7 +256,7 @@ internal static class NativeChecks
                 "file cards show the extension, and drops leave the Windows clipboard untouched");
             InvokeCard(Cards(shelf).Single(), 0);
             await Until(() => GetClipboardSequenceNumber() != sequence);
-            var restored = ClipboardCapture.Read(GetClipboardSequenceNumber(), ClipboardKind.All).Item!;
+            var restored = ClipboardCapture.Read(GetClipboardSequenceNumber(), enabled).Item!;
             Require(restored.Paths.SequenceEqual(new[] { path }), "restored original file path");
             var clear = (System.Windows.Controls.Button)shelf.FindName("ClearShelf");
             ((System.Windows.Controls.MenuItem)clear.ContextMenu.Items[0]).RaiseEvent(
@@ -273,12 +306,20 @@ internal static class NativeChecks
         string dataFile = Path.Combine(SettingsStore.DataDirectory, "clipboard-history.dat");
         await Until(() => File.Exists(dataFile));
         Require(!Encoding.UTF8.GetString(File.ReadAllBytes(dataFile)).Contains(marker, StringComparison.Ordinal), "journal contains no plain text");
+        await CheckAnonymousMode(dispatcher, owner, widget, shelf, marker);
         widget.Dispose();
 
         var journal = new HistoryJournal(dataFile);
         var expired = ClipboardCapture.FromDrop(new([], "expired entry"))!;
         var saved = journal.Load();
         Require(saved.Any(entry => entry.Item.TextPreview == marker), "saved history can be decrypted");
+        Require(saved.Any(entry => entry.Item.TextPreview == "allowed-anonymous-text") &&
+            saved.Any(entry => entry.Item.TextPreview == "https://example.invalid/allowed-link") &&
+            saved.All(entry => entry.Item.TextPreview is not
+                ("queued-before-anonymous" or "private-clipboard" or "selective-private-text" or "private-drop" or
+                "private-native-link" or "https://example.invalid/private-link")),
+            "only permitted anonymous data reaches the journal");
+        Console.WriteLine("Anonymous clipboard mode, category exclusions, strip color and journal passed.");
         journal.Save([.. saved.Where(entry => entry.Item.TextPreview == marker),
             new HistoryEntry(expired, DateTime.UtcNow.AddHours(-2))]);
         using var reopened = new HistoryWidget(dispatcher);
@@ -313,6 +354,92 @@ internal static class NativeChecks
         finally { ReleaseStgMedium(ref remainingContent); }
         await Until(() => !File.Exists(dataFile));
         Console.WriteLine("Native clipboard, hover, filters, search, inbound files/text, scoped clear, formatted text, OLE, image restore and encrypted history passed.");
+    }
+
+    private static async Task CheckAnonymousMode(Control dispatcher, nint owner, HistoryWidget widget, ClipboardShelf shelf,
+        string previousEntry)
+    {
+        var shortcut = new ClipboardShortcut(ClipboardShortcutModifiers.Control | ClipboardShortcutModifiers.Shift, 0x79);
+        var normal = widget.Options with { Edge = ClipboardEdge.Top, AnonymousShortcut = shortcut };
+        widget.Configure(normal);
+        bool shortcutRegistered = !widget.ShortcutUnavailable;
+        if (!shortcutRegistered)
+        {
+            // A private station can receive clipboard notifications but be denied interactive hotkeys.
+            bool probe = RegisterHotKey(dispatcher.Handle, 2, (uint)shortcut.Modifiers | 0x4000, (uint)shortcut.Key);
+            int error = Marshal.GetLastWin32Error();
+            if (probe)
+                UnregisterHotKey(dispatcher.Handle, 2);
+            Require(!probe && error is 5 or 1459, $"Windows hotkey registration in the isolated station (error {error})");
+            Console.WriteLine("The isolated window station denies global hotkeys. Testing privacy transitions via configuration.");
+        }
+        void Toggle() => widget.Configure(widget.Options with { AnonymousEnabled = !widget.Options.AnonymousEnabled });
+        void SwitchMode()
+        {
+            if (shortcutRegistered)
+                SendMessage(dispatcher.Handle, 0x0312, 1, shortcut.Key << 16 | (int)shortcut.Modifiers);
+            else
+                Toggle();
+        }
+        widget.AnonymousShortcutPressed += Toggle;
+        try
+        {
+            var tab = (System.Windows.Controls.Border)shelf.FindName("AnonymousTab");
+            var toolbar = (System.Windows.Controls.Border)shelf.FindName("ToolbarFrame");
+            int priorCount = Rows(shelf).Items.Count;
+            Set(owner, (Unicode, Encoding.Unicode.GetBytes("queued-before-anonymous\0")));
+            // Deliver the notification now, leaving its worker completion queued on the UI thread.
+            SendMessage(dispatcher.Handle, UpdateMessage, 0, 0);
+            SwitchMode();
+            Require(widget.Options.AnonymousEnabled && toolbar.BorderBrush == tab.Background, "anonymous mode enables the muted red strip");
+            var privateDrop = new System.Windows.DataObject(System.Windows.DataFormats.UnicodeText, "private-drop");
+            Require(!shelf.AcceptDrop(privateDrop), "anonymous mode rejects direct imports");
+            Set(owner, (Unicode, Encoding.Unicode.GetBytes("private-clipboard\0")));
+            SwitchMode();
+            Require(!widget.Options.AnonymousEnabled && toolbar.BorderBrush != tab.Background, "leaving anonymous mode restores the strip color");
+            await Task.Delay(150);
+            Require(Rows(shelf).Items.Count == priorCount && Cards(shelf).Any(card => CardName(card) == previousEntry),
+                "anonymous copies are discarded across both transitions and existing history stays visible");
+
+            var selective = normal with { AnonymousEnabled = true, AnonymousCategories = ClipboardPrivacyCategory.Text };
+            widget.Configure(selective);
+            Set(owner, (Unicode, Encoding.Unicode.GetBytes("selective-private-text\0")));
+            await Task.Delay(120);
+            Require(Rows(shelf).Items.Count == priorCount && !shelf.AcceptDrop(privateDrop), "text alone is excluded");
+            var categories = (System.Windows.Controls.ListBox)shelf.FindName("Categories");
+            categories.SelectedIndex = (int)ShelfFilter.Links;
+            Set(owner, (Unicode, Encoding.Unicode.GetBytes("https://example.invalid/allowed-link\0")));
+            await Until(() => Cards(shelf).Any(card => CardName(card) == "https://example.invalid/allowed-link"));
+
+            categories.SelectedIndex = (int)ShelfFilter.Images;
+            int priorImages = Rows(shelf).Items.Count;
+            var imageBytes = MakeDib(6, 6, 42);
+            Set(owner, (Dib, imageBytes));
+            await Until(() => Rows(shelf).Items.Count == priorImages + 1);
+
+            var imageAndLinks = ClipboardPrivacyCategory.Image | ClipboardPrivacyCategory.Links;
+            widget.Configure(selective with { AnonymousCategories = ClipboardPrivacyCategory.Text | imageAndLinks });
+            var privateLink = new System.Windows.DataObject(System.Windows.DataFormats.UnicodeText, "https://example.invalid/private-link");
+            Require(!shelf.AcceptDrop(privateDrop) && !shelf.AcceptDrop(privateLink), "text and links can both be excluded");
+            var mixedDrop = new System.Windows.DataObject(System.Windows.DataFormats.UnicodeText, "fallback-from-private-image");
+            mixedDrop.SetData("PNG", new byte[] { 1, 2, 3 });
+            Require(!shelf.AcceptDrop(mixedDrop), "excluded images cannot become text imports via an alternate format");
+            Set(owner, (Dib, MakeDib(7, 7, 12)));
+            await Task.Delay(120);
+            Require(Rows(shelf).Items.Count == priorImages + 1, "private images are excluded");
+            widget.Configure(selective with { AnonymousCategories = imageAndLinks });
+            categories.SelectedIndex = (int)ShelfFilter.Links;
+            int priorLinks = Rows(shelf).Items.Count;
+            Require(!shelf.AcceptDrop(privateLink), "links are rejected on drop while plain text is allowed");
+            Set(owner, (Unicode, Encoding.Unicode.GetBytes("private-native-link\0")),
+                (Url, Encoding.Unicode.GetBytes("https://example.invalid/private-link\0")));
+            await Task.Delay(120);
+            Require(Rows(shelf).Items.Count == priorLinks, "native URL format is recognized even with a plain text label");
+            categories.SelectedIndex = (int)ShelfFilter.Text;
+            Set(owner, (Unicode, Encoding.Unicode.GetBytes("allowed-anonymous-text\0")));
+            await Until(() => Cards(shelf).Any(card => CardName(card) == "allowed-anonymous-text"));
+        }
+        finally { widget.AnonymousShortcutPressed -= Toggle; }
     }
 
     private static async Task CheckLayouts(HistoryWidget widget, ClipboardHistoryOptions enabled, ClipboardShelf shelf, nint handle)
@@ -377,7 +504,14 @@ internal static class NativeChecks
                 filters.ItemContainerGenerator.ContainerFromIndex(3) is System.Windows.Controls.ListBoxItem
                 { ToolTip: "Изображения" }, "all six icon filters are labelled");
             if (edge == ClipboardEdge.Right)
+            {
                 CheckToolbarAtScaledDpi(shelf, filters, categoryBar);
+                widget.Configure(enabled with { Edge = edge, MascotSize = ClipboardMascotSize.ExtraLarge });
+                shelf.UpdateLayout();
+                CheckToolbar(shelf, filters, categoryBar);
+                widget.Configure(enabled with { Edge = edge });
+                shelf.UpdateLayout();
+            }
             var content = (FrameworkElement)shelf.FindName("CategoryContent");
             filters.SelectedIndex = (int)ShelfFilter.Files;
             var folder = GetCategoryIcon(filters, ShelfFilter.Files);
@@ -392,9 +526,9 @@ internal static class NativeChecks
                 await CheckHoverArtwork(shelf, filters);
             }
             var selected = (FrameworkElement)filters.ItemContainerGenerator.ContainerFromIndex(filters.SelectedIndex);
-            await Until(() => ShelfCategoryPanel.GetExpansion(selected) == 1 && content.Opacity == 1);
+            await Until(() => ShelfCategoryPanel.GetButtonScale(selected) == ShelfCategoryPanel.GetScaleTarget(selected) && content.Opacity == 1);
             if (edge == ClipboardEdge.Right)
-                await CheckCategoryLabels(shelf, filters);
+                await CheckCategoryEmphasis(shelf, filters);
             if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } path)
             {
                 shelf.UpdateLayout();
@@ -435,7 +569,7 @@ internal static class NativeChecks
         var clear = (FrameworkElement)shelf.FindName("ClearShelf");
         var searchPosition = field.TranslatePoint(new System.Windows.Point(0, field.ActualHeight / 2), toolbar);
         var categoryPosition = categoryBar.TranslatePoint(
-            new System.Windows.Point(categoryBar.ActualWidth / 2, categoryBar.ActualHeight - ShelfCategoryPanel.CompactHeight / 2), toolbar);
+            new System.Windows.Point(categoryBar.ActualWidth / 2, categoryBar.ActualHeight / 2), toolbar);
         var countPosition = count.TranslatePoint(new System.Windows.Point(0, count.ActualHeight / 2), toolbar);
         var clearPosition = clear.TranslatePoint(new System.Windows.Point(clear.ActualWidth, clear.ActualHeight / 2), toolbar);
         Require(field.ActualWidth > 0 && Math.Abs(searchPosition.X) <= 1 &&
@@ -444,25 +578,23 @@ internal static class NativeChecks
             Math.Abs(searchPosition.Y - countPosition.Y) <= 1.5 &&
             Math.Abs(searchPosition.Y - clearPosition.Y) <= 1.5, "all toolbar controls share a vertical center");
         Require(Math.Abs(categoryPosition.X - toolbar.ActualWidth / 2) <= 1.5, "category bar is horizontally centered");
-        Require(searchPosition.X + field.ActualWidth <= categoryPosition.X - categoryBar.ActualWidth / 2 &&
-            categoryPosition.X + categoryBar.ActualWidth / 2 <= actions.TranslatePoint(new System.Windows.Point(), toolbar).X,
-            "search, categories and actions do not overlap");
+        double searchRight = searchPosition.X + field.ActualWidth;
+        double categoriesLeft = categoryPosition.X - categoryBar.ActualWidth / 2;
+        double categoriesRight = categoryPosition.X + categoryBar.ActualWidth / 2;
+        double actionsLeft = actions.TranslatePoint(new System.Windows.Point(), toolbar).X;
+        Require(searchRight <= categoriesLeft && categoriesRight <= actionsLeft,
+            $"search, categories and actions do not overlap ({searchRight:F3}, {categoriesLeft:F3}–{categoriesRight:F3}, {actionsLeft:F3})");
 
         double nextLeft = 0;
-        double? compactWidth = null;
+        double cellWidth = filters.ActualWidth / filters.Items.Count;
         for (int i = 0; i < filters.Items.Count; i++)
         {
             var item = (System.Windows.Controls.ListBoxItem)filters.ItemContainerGenerator.ContainerFromIndex(i);
-            var bottomLeft = item.TranslatePoint(new System.Windows.Point(0, item.ActualHeight), filters);
-            Require(Math.Abs(bottomLeft.X - nextLeft) <= 1.5 && Math.Abs(bottomLeft.Y - filters.ActualHeight) <= 1 &&
-                Math.Abs(item.ActualHeight - (item.IsSelected ? ShelfCategoryPanel.ExpandedHeight : ShelfCategoryPanel.CompactHeight)) <= 1,
-                "the selected button expands up and the categories remain side by side");
-            if (!item.IsSelected)
-            {
-                compactWidth ??= item.ActualWidth;
-                Require(Math.Abs(item.ActualWidth - compactWidth.Value) <= 1.5, "compact category buttons share a width");
-            }
-            nextLeft = bottomLeft.X + item.ActualWidth;
+            var origin = item.TranslatePoint(new System.Windows.Point(), filters);
+            Require(Math.Abs(origin.X - nextLeft) <= 1.5 && Math.Abs(origin.Y) <= 1 &&
+                Math.Abs(item.ActualWidth - cellWidth) <= 1.5 && Math.Abs(item.ActualHeight - filters.ActualHeight) <= 1,
+                "all categories stay in equal cells when the artwork grows");
+            nextLeft = origin.X + item.ActualWidth;
 
             var artwork = GetCategoryIcon(filters, (ShelfFilter)i);
             var artworkCenter = artwork.TranslatePoint(new System.Windows.Point(artwork.ActualWidth / 2, artwork.ActualHeight / 2), toolbar);
@@ -473,31 +605,60 @@ internal static class NativeChecks
         Require(Math.Abs(nextLeft - filters.ActualWidth) <= 1.5, "the category buttons fill their row");
     }
 
-    private static async Task CheckCategoryLabels(ClipboardShelf shelf, System.Windows.Controls.ListBox filters)
+    private static async Task CheckCategoryEmphasis(ClipboardShelf shelf, System.Windows.Controls.ListBox filters)
     {
-        shelf.UpdateLayout();
+        var panel = FindVisual<ShelfCategoryPanel>(filters)!;
         int previous = filters.SelectedIndex;
-        var first = (FrameworkElement)filters.ItemContainerGenerator.ContainerFromIndex(previous);
-        double selectedWidth = first.ActualWidth;
+        if (UiMotion.Enabled)
+        {
+            double start = MarkerCenter();
+            filters.SelectedIndex = 0;
+            await Until(() => MarkerCenter() < start - 4 && MarkerCenter() > panel.ActualWidth / 6);
+            double inFlight = MarkerCenter();
+            filters.SelectedIndex = previous;
+            Require(MarkerCenter() == inFlight, "a rapid change keeps the current highlight position");
+            await Until(() => Math.Abs(MarkerCenter() - CellCenter(previous)) < 1);
+        }
+
         for (int i = 0; i < filters.Items.Count; i++)
         {
             var item = (System.Windows.Controls.ListBoxItem)filters.ItemContainerGenerator.ContainerFromIndex(i);
-            var label = FindVisual<System.Windows.Controls.TextBlock>(item)!;
+            var face = (FrameworkElement)item.Template.FindName("CategoryFace", item);
+            var transform = (ScaleTransform)face.RenderTransform;
+            Require(item.ToolTip is string { Length: > 0 } &&
+                System.Windows.Controls.ToolTipService.GetShowsToolTipOnKeyboardFocus(item) is false &&
+                FindVisual<System.Windows.Controls.TextBlock>(item) is null, "category names appear only as hover tooltips");
             filters.SelectedIndex = i;
-            await Until(() => label.Opacity == 1 && Math.Abs(item.ActualHeight - ShelfCategoryPanel.ExpandedHeight) <= 1);
-            Require(Math.Abs(item.ActualWidth - selectedWidth) <= 1 && label.Text == item.ToolTip as string,
-                "the selected label matches its category and uses the same width for every name");
-            label.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-            Require(label.DesiredSize.Width <= label.ActualWidth + label.Margin.Left + label.Margin.Right + 1,
-                "the selected category name fits without trimming");
+            await Until(() => transform.ScaleX == 1.3 && transform.ScaleY == 1.3 &&
+                Math.Abs(MarkerCenter() - CellCenter(i)) < 1);
+            Require(!item.IsMouseOver, "selected artwork stays enlarged without pointer hover");
+            var icon = GetCategoryIcon(filters, (ShelfFilter)i);
+            var iconBounds = icon.TransformToVisual(panel).TransformBounds(new Rect(icon.RenderSize));
+            var drawings = VisualTreeHelper.GetDrawing(panel).Children.OfType<GeometryDrawing>().ToArray();
+            Require(drawings is [var rail, var marker] && marker.Geometry is RectangleGeometry rounded &&
+                rounded.RadiusX > 4 && rounded.RadiusX * 2 < rounded.Rect.Width &&
+                rounded.Rect.Width == rounded.Rect.Height && rounded.Rect.Contains(iconBounds) &&
+                Math.Abs(rail.Geometry.Bounds.Top - rounded.Rect.Top) < .01 &&
+                Math.Abs(rail.Geometry.Bounds.Bottom - rounded.Rect.Bottom) < .01,
+                "one rounded square contains the enlarged artwork and defines the outer contour");
             if (i == (int)ShelfFilter.Images && Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } path)
-            {
-                shelf.UpdateLayout();
-                SaveShelf(shelf, path, "category-label");
-            }
+                SaveShelf(shelf, path, "category-emphasis");
         }
         filters.SelectedIndex = previous;
-        await Until(() => ShelfCategoryPanel.GetExpansion(first) == 1);
+        await Until(() => Math.Abs(MarkerCenter() - CellCenter(previous)) < 1);
+        Console.WriteLine("A single rounded square moves between all six categories and contains each icon at 130% scale.");
+
+        double MarkerCenter()
+        {
+            var marker = VisualTreeHelper.GetDrawing(panel).Children.OfType<GeometryDrawing>().Last().Geometry.Bounds;
+            return marker.Left + marker.Width / 2;
+        }
+
+        double CellCenter(int index)
+        {
+            var item = (FrameworkElement)filters.ItemContainerGenerator.ContainerFromIndex(index);
+            return item.TranslatePoint(new System.Windows.Point(item.ActualWidth / 2, 0), panel).X;
+        }
     }
 
     private static void CheckToolbarAtScaledDpi(ClipboardShelf shelf, System.Windows.Controls.ListBox filters, FrameworkElement categoryBar)
@@ -622,6 +783,48 @@ internal static class NativeChecks
             Require(clipboardChanges == 2 && preview &&
                 SettingsStore.Load().ClipboardHistory == (enabled with { Edge = ClipboardEdge.Bottom }),
                 "saved edge applies immediately and the preview command is retained");
+            var feedback = (System.Windows.Controls.ComboBox)window.FindName("ClipboardFeedback");
+            var mascotSize = (System.Windows.Controls.ComboBox)window.FindName("ClipboardMascotSize");
+            var bottom = enabled with { Edge = ClipboardEdge.Bottom };
+            feedback.SelectedIndex = 1;
+            await Until(() => !mascotSize.IsEnabled);
+            Require(feedback.Items.Count == 2 &&
+                SettingsStore.Load().ClipboardHistory == (bottom with { CopyFeedback = ClipboardCopyFeedback.Checkmark }),
+                "the checkmark is saved and disables the mascot size setting");
+            feedback.SelectedIndex = 0;
+            await Until(() => mascotSize.IsEnabled);
+            mascotSize.SelectedIndex = (int)ClipboardMascotSize.Compact;
+            Require(clipboardChanges == 5 &&
+                SettingsStore.Load().ClipboardHistory == (bottom with { MascotSize = ClipboardMascotSize.Compact }),
+                "animation and mascot size apply immediately and are saved independently");
+            var anonymous = (System.Windows.Controls.CheckBox)window.FindName("ClipboardAnonymous");
+            void SetExclusion(string name, bool value)
+            {
+                var checkbox = (System.Windows.Controls.CheckBox)window.FindName(name);
+                checkbox.IsChecked = value;
+                checkbox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            }
+            anonymous.IsChecked = true;
+            anonymous.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            SetExclusion("ClipboardAnonymousFiles", false);
+            SetExclusion("ClipboardAnonymousOther", false);
+            var textAndLinks = ClipboardPrivacyCategory.Text | ClipboardPrivacyCategory.Links;
+            Require(SettingsStore.Load().ClipboardHistory.AnonymousCategories == (textAndLinks | ClipboardPrivacyCategory.Image),
+                "three exclusions can be selected together");
+            SetExclusion("ClipboardAnonymousImages", false);
+            var anonymousOptions = SettingsStore.Load().ClipboardHistory;
+            Require(clipboardChanges == 9 && anonymousOptions.AnonymousEnabled && anonymousOptions.AnonymousCategories == textAndLinks,
+                "unchecking images keeps both text and link exclusions saved");
+            var shortcut = new ClipboardShortcut(ClipboardShortcutModifiers.Control, 'J');
+            SettingsStore.Save(SettingsStore.Load() with { ClipboardHistory = anonymousOptions with { AnonymousShortcut = shortcut } });
+            var savedPrivacy = SettingsStore.Load().ClipboardHistory;
+            window.UpdateClipboardOptions(savedPrivacy with { AnonymousEnabled = false }, shortcutUnavailable: false);
+            Require(savedPrivacy.AnonymousShortcut == shortcut && anonymous.IsChecked == false,
+                "shortcut survives a settings round trip and external toggles update the open window");
+            ((System.Windows.Controls.Button)window.FindName("ClearClipboardShortcut")).RaiseEvent(
+                new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Require(SettingsStore.Load().ClipboardHistory.AnonymousShortcut is null, "shortcut can be removed");
+            CheckSettingsLayout(window);
             if (Environment.GetEnvironmentVariable("WUMO_SHELF_SNAPSHOT") is { Length: > 0 } path)
             {
                 var visual = (FrameworkElement)window.Content;
@@ -633,13 +836,95 @@ internal static class NativeChecks
                 await Until(() => previewImage.Source is not null);
                 await Task.Delay(330);
                 SaveVisual(visual, path, "wumo-settings");
+                window.Width = 960;
+                window.UpdateLayout();
+                SaveVisual(visual, path, "wumo-settings-medium");
                 window.Width = window.MinWidth;
                 window.UpdateLayout();
                 await Task.Delay(100);
                 SaveVisual(visual, path, "wumo-settings-narrow");
+                ((System.Windows.Controls.Button)window.FindName("SettingsTab")).RaiseEvent(
+                    new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                await Task.Delay(200);
+                SaveVisual(visual, path, "wumo-quick-preview-settings");
+                ((System.Windows.Controls.Button)window.FindName("WumoSettingsButton")).RaiseEvent(
+                    new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                await Task.Delay(200);
+                SaveVisual(visual, path, "wumo-general-settings");
             }
         }
         finally { window.CloseForShutdown(); }
+    }
+
+    private static void CheckSettingsLayout(SettingsForm window)
+    {
+        FrameworkElement Element(string name) => (FrameworkElement)window.FindName(name);
+        void Click(string name) => Element(name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Rect Bounds(string name)
+        {
+            var element = Element(name);
+            return element.TransformToAncestor(window).TransformBounds(new Rect(element.RenderSize));
+        }
+
+        VisiblePageMustBe("ClipboardPage");
+        Click("WumoSettingsButton");
+        VisiblePageMustBe("WumoSettingsPage");
+        Click("WumoSettingsButton");
+        VisiblePageMustBe("ClipboardPage");
+        Require(((System.Windows.Controls.Button)Element("ClipboardPreview")).IsEnabled, "enabled history can preview the shelf");
+
+        double initialWidth = window.Width;
+        double initialHeight = window.Height;
+        window.Height = window.MinHeight;
+        foreach (double width in new[] { 1342, 1088, 960, 840, 839, 768, window.MinWidth, 1342 })
+        {
+            window.Width = width;
+            var clipboard = (System.Windows.Controls.RadioButton)Element("ClipboardChoice");
+            clipboard.IsChecked = true;
+            window.UpdateLayout();
+            var sidebar = Bounds("ApplicationSidebar");
+            var page = Bounds("ClipboardPage");
+            Require(width < 840 ? sidebar.Bottom <= page.Top && sidebar.Width >= page.Width : sidebar.Right <= page.Left,
+                $"widget navigation fits at {width} DIP");
+            var types = Bounds("ClipboardTypesCard");
+            var placement = Bounds("ClipboardPlacementCard");
+            var storage = Bounds("ClipboardStorageCard");
+            Require(types.Width > 200 && !types.IntersectsWith(placement) && !types.IntersectsWith(storage) &&
+                !placement.IntersectsWith(storage), $"clipboard settings cards have room without overlap at {width} DIP");
+
+            ((System.Windows.Controls.RadioButton)Element("PixelThumbsChoice")).IsChecked = true;
+            ((System.Windows.Controls.CheckBox)Element("ThumbnailsWidgetSwitch")).IsChecked = true;
+            window.UpdateLayout();
+            var formats = Bounds("FormatCard");
+            var style = Bounds("StyleCard");
+            var preview = Bounds("PreviewCard");
+            Require(formats.Width >= 200 && style.Width >= 280 && !formats.IntersectsWith(style) &&
+                !formats.IntersectsWith(preview) && !style.IntersectsWith(preview),
+                $"thumbnail workspace keeps all cards usable at {width} DIP");
+            Require(Math.Abs(Bounds("WorkspaceContent").Right - Bounds("ModuleNavigation").Right) <= 1 &&
+                Math.Abs(Bounds("WorkspaceContent").Right - Math.Max(style.Right, preview.Right)) <= 1,
+                $"workbench and navigation share the same right edge at {width} DIP");
+            if (width < 840)
+                Require(preview.Top > formats.Top && style.Top == formats.Top, $"compact workspace uses two columns at {width} DIP");
+
+            Click("SettingsTab");
+            window.UpdateLayout();
+            Require(Element("QuickCard").IsVisible && !Element("Workbench").IsVisible, "quick preview settings have their own page");
+            Click("ThumbnailsTab");
+        }
+        window.Height = initialHeight;
+        window.Width = initialWidth;
+        ((System.Windows.Controls.CheckBox)Element("ThumbnailsWidgetSwitch")).IsChecked = false;
+        ((System.Windows.Controls.RadioButton)Element("ClipboardChoice")).IsChecked = true;
+        window.UpdateLayout();
+        Console.WriteLine("Settings navigation and card geometry passed at eight window widths, including minimum height.");
+
+        void VisiblePageMustBe(string name)
+        {
+            window.UpdateLayout();
+            Require(Element(name).IsVisible && new[] { "PixelThumbsModule", "ClipboardPage", "WumoSettingsPage" }
+                .Count(page => Element(page).IsVisible) == 1, $"one visible settings page: {name}");
+        }
     }
 
     private static T? FindVisual<T>(DependencyObject root) where T : DependencyObject
@@ -709,6 +994,8 @@ internal static class NativeChecks
             Require(plain is not null && Encoding.Unicode.GetString(plain) == "bold\0", "rich-only clipboard can produce plain text");
 
             var image = new ClipboardPayload(Dib, -1, MakeDib(3840, 2160, 0));
+            Require(ClipboardImages.Thumbnail(new(Dib, -1, [1, 2, 3])) is null,
+                "an unreadable DIB allows capture to continue with alternate formats");
             var thumbnail = ClipboardImages.Thumbnail(image);
             Require(thumbnail is { PixelWidth: 320, PixelHeight: 180 }, "bounded 16:9 thumbnail");
             var bottomUp = MakeDib(2, 2, 11);
@@ -785,6 +1072,9 @@ internal static class NativeChecks
     private static extern nint CreateWindowStation(string name, uint flags, uint access, nint attributes);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetProcessWindowStation(nint station);
     [DllImport("user32.dll")] private static extern nint GetProcessWindowStation();
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, uint message, nint wParam, nint lParam);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool UnregisterHotKey(nint window, int id);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern nint CreateDesktop(string name, nint device, nint mode, uint flags, uint access, nint attributes);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

@@ -13,7 +13,10 @@ internal sealed class QuickPreviewInputHook : IDisposable
     private readonly HookProcedure keyboardCallback;
     private readonly HookProcedure mouseCallback;
     private readonly nint keyboard;
-    private readonly nint mouse;
+    private readonly nint module;
+    private readonly bool trackMouse;
+    private nint mouse;
+    private Func<MouseMessage, Point, int, bool>? previewMouse;
 
     internal QuickPreviewInputHook(Func<int, bool, Point, bool> handle, Action<bool>? pointerChanged = null,
         bool trackMouse = true, int pointerKey = 0)
@@ -23,7 +26,8 @@ internal sealed class QuickPreviewInputHook : IDisposable
         this.pointerKey = pointerKey;
         keyboardCallback = OnKeyboard;
         mouseCallback = OnMouse;
-        nint module = GetModuleHandle(null);
+        module = GetModuleHandle(null);
+        this.trackMouse = trackMouse;
         keyboard = SetWindowsHookEx(KeyboardHook, keyboardCallback, module, 0);
         if (keyboard == 0)
             throw new Win32Exception();
@@ -36,6 +40,23 @@ internal sealed class QuickPreviewInputHook : IDisposable
             UnhookWindowsHookEx(keyboard);
             throw error;
         }
+    }
+
+    internal bool StartPreviewMouse(Func<MouseMessage, Point, int, bool> handlePreviewMouse)
+    {
+        if (mouse == 0)
+            mouse = SetWindowsHookEx(MouseHook, mouseCallback, module, 0);
+        if (mouse == 0)
+            return false;
+        previewMouse = handlePreviewMouse;
+        return true;
+    }
+
+    internal void StopPreviewMouse()
+    {
+        previewMouse = null;
+        if (!trackMouse)
+            StopMouse();
     }
 
     private nint OnKeyboard(int code, nuint message, nint data)
@@ -54,6 +75,12 @@ internal sealed class QuickPreviewInputHook : IDisposable
     {
         if (code == 0)
         {
+            var previewMessage = (MouseMessage)message;
+            if (previewMouse is { } handlePreviewMouse &&
+                previewMessage is MouseMessage.Move or MouseMessage.LeftDown or MouseMessage.LeftUp or MouseMessage.Wheel &&
+                handlePreviewMouse(previewMessage, Marshal.PtrToStructure<Point>(data),
+                    previewMessage == MouseMessage.Wheel ? Marshal.ReadInt16(data, 10) : 0))
+                return 1;
             if (message is 0x200 or 0x20A or 0x20E) // WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOUSEHWHEEL
                 pointerChanged?.Invoke(message != 0x200);
             int key = message switch
@@ -74,9 +101,25 @@ internal sealed class QuickPreviewInputHook : IDisposable
 
     public void Dispose()
     {
-        if (mouse != 0)
-            UnhookWindowsHookEx(mouse);
+        previewMouse = null;
+        StopMouse();
         UnhookWindowsHookEx(keyboard);
+    }
+
+    private void StopMouse()
+    {
+        if (mouse == 0)
+            return;
+        UnhookWindowsHookEx(mouse);
+        mouse = 0;
+    }
+
+    internal enum MouseMessage
+    {
+        Move = 0x200,
+        LeftDown = 0x201,
+        LeftUp = 0x202,
+        Wheel = 0x20A
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]

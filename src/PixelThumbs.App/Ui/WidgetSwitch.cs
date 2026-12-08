@@ -2,28 +2,30 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using WpfBorder = System.Windows.Controls.Border;
 using WpfCheckBox = System.Windows.Controls.CheckBox;
 using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
 using WpfMouseEventArgs = System.Windows.Input.MouseEventArgs;
+using WpfPoint = System.Windows.Point;
 using WpfRect = System.Windows.Rect;
 
 namespace PixelThumbs;
 
 internal sealed class WidgetSwitch : WpfCheckBox
 {
+    public const double RailHeight = 30;
+    public const double ThumbDiameter = RailHeight * 1.1;
+    private const double ThumbInset = 2.5;
+
     private static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(
         "Progress", typeof(double), typeof(WidgetSwitch), new PropertyMetadata(0d, ProgressChanged));
 
     private readonly TranslateTransform thumbOffset = new();
     private FrameworkElement? track;
     private FrameworkElement? thumb;
-    private VisualBrush? refraction;
+    private FrameworkElement? fill;
     private FrameworkElement? onTint;
     private FrameworkElement? offTitle;
     private FrameworkElement? onTitle;
-    private FrameworkElement? offIcon;
-    private FrameworkElement? onIcon;
     private double pressX;
     private double pressProgress;
     private bool pointerPressed;
@@ -32,34 +34,34 @@ internal sealed class WidgetSwitch : WpfCheckBox
     private double Progress => (double)GetValue(ProgressProperty);
     private double CheckedProgress => IsChecked == true ? 1 : 0;
     private double Travel => track is not null && thumb is not null
-        ? Math.Max(0, track.ActualWidth - thumb.ActualWidth - thumb.Margin.Left - thumb.Margin.Right)
+        ? Math.Max(0, track.ActualWidth - thumb.ActualWidth - 2 * ThumbInset)
         : 0;
 
     public override void OnApplyTemplate()
     {
         ReleasePress();
         if (track is not null)
-            track.SizeChanged -= TrackSizeChanged;
+            track.SizeChanged -= PartSizeChanged;
+        if (thumb is not null)
+            thumb.SizeChanged -= PartSizeChanged;
 
         base.OnApplyTemplate();
         track = GetTemplateChild("PART_Track") as FrameworkElement;
         thumb = GetTemplateChild("PART_Thumb") as FrameworkElement;
+        fill = GetTemplateChild("PART_Fill") as FrameworkElement;
         onTint = GetTemplateChild("PART_OnTint") as FrameworkElement;
         offTitle = GetTemplateChild("PART_OffTitle") as FrameworkElement;
         onTitle = GetTemplateChild("PART_OnTitle") as FrameworkElement;
-        offIcon = GetTemplateChild("PART_OffIcon") as FrameworkElement;
-        onIcon = GetTemplateChild("PART_OnIcon") as FrameworkElement;
-        refraction = null;
-        if (GetTemplateChild("PART_Lens") is WpfBorder lens && GetTemplateChild("PART_Scene") is Visual scene)
-        {
-            refraction = new VisualBrush(scene) { ViewboxUnits = BrushMappingMode.Absolute };
-            lens.Background = refraction;
-        }
 
         if (thumb is not null)
+        {
             thumb.RenderTransform = thumbOffset;
+            thumb.SizeChanged += PartSizeChanged;
+        }
+        if (fill is not null)
+            fill.Clip = Geometry.Empty;
         if (track is not null)
-            track.SizeChanged += TrackSizeChanged;
+            track.SizeChanged += PartSizeChanged;
         SetProgress(CheckedProgress);
         DrawProgress(Progress);
     }
@@ -103,7 +105,9 @@ internal sealed class WidgetSwitch : WpfCheckBox
 
         var position = e.GetPosition(this);
         double progress = DragProgress(position.X);
-        bool toggle = dragged ? (progress >= .5) != (IsChecked == true) : new WpfRect(RenderSize).Contains(position);
+        bool toggle = dragged
+            ? (progress >= .5) != (IsChecked == true)
+            : thumb is not null && new WpfRect(thumb.RenderSize).Contains(e.GetPosition(thumb));
         ReleasePress();
         e.Handled = true;
 
@@ -164,7 +168,7 @@ internal sealed class WidgetSwitch : WpfCheckBox
         return travel > 0 ? Math.Clamp(pressProgress + delta / travel, 0, 1) : CheckedProgress;
     }
 
-    private void TrackSizeChanged(object sender, SizeChangedEventArgs e) => DrawProgress(Progress);
+    private void PartSizeChanged(object sender, SizeChangedEventArgs e) => DrawProgress(Progress);
 
     private static void ProgressChanged(DependencyObject target, DependencyPropertyChangedEventArgs e) =>
         ((WidgetSwitch)target).DrawProgress((double)e.NewValue);
@@ -180,24 +184,58 @@ internal sealed class WidgetSwitch : WpfCheckBox
 
     private void DrawProgress(double progress)
     {
-        double x = Travel * progress;
-        thumbOffset.X = x;
-        SetOpacity(onTint, Fade(progress, .06, .69));
-        SetOpacity(offTitle, 1 - Fade(progress, .03, .59));
-        SetOpacity(onTitle, Fade(progress, .13, .86));
-        double iconMix = Fade(progress, .23, .79);
-        SetOpacity(offIcon, 1 - iconMix);
-        SetOpacity(onIcon, iconMix);
+        SetOpacity(onTint, Fade(progress, .015, .42));
+        SetOpacity(offTitle, 1 - Fade(progress, .015, .57));
+        SetOpacity(onTitle, Fade(progress, .16, .89));
 
-        if (refraction is not null && thumb is { ActualWidth: > 0, ActualHeight: > 0 } && track is not null)
+        if (track is not { ActualWidth: > 1, ActualHeight: > 0 } || thumb is not { ActualWidth: > 0, ActualHeight: > 0 } ||
+            fill is null)
+            return;
+
+        double centerY = track.ActualHeight / 2;
+        double radius = thumb.ActualHeight / 2;
+        thumbOffset.X = ThumbInset + Travel * progress;
+        thumbOffset.Y = centerY - radius;
+        double centerX = thumbOffset.X + thumb.ActualWidth / 2;
+        fill.Clip = RailContour(track.ActualWidth, centerY, centerX, radius);
+    }
+
+    private static Geometry RailContour(double width, double centerY, double thumbX, double thumbRadius)
+    {
+        const double inset = .5;
+        const double join = 3;
+        double span = width - 2 * inset;
+        double railRadius = Math.Min(RailHeight / 2 - inset, span / 2);
+        double pocketRadius = thumbRadius + 1.5;
+        var top = new WpfPoint[(int)Math.Ceiling(span / 1.5) + 1];
+
+        for (int i = 0; i < top.Length; i++)
         {
-            // Sample the rail under the lens and slightly enlarge the section it covers.
-            const double lensZoom = 1.16;
-            double width = thumb.ActualWidth / lensZoom;
-            double height = thumb.ActualHeight / lensZoom;
-            double centerX = x + thumb.Margin.Left + thumb.ActualWidth / 2;
-            refraction.Viewbox = new WpfRect(centerX - width / 2, (track.ActualHeight - height) / 2, width, height);
+            double x = inset + span * (1 - Math.Cos(Math.PI * i / (top.Length - 1))) / 2;
+            double endDistance = Math.Max(0, Math.Abs(x - width / 2) - (span / 2 - railRadius));
+            double rail = Math.Sqrt(Math.Max(0, railRadius * railRadius - endDistance * endDistance));
+            double offset = x - thumbX;
+            double pocketSquared = pocketRadius * pocketRadius - offset * offset;
+            double pocket = Math.Sqrt(Math.Max(0, pocketSquared));
+
+            // Blend the capsule and the circle with matching tangents along their join.
+            double blend = pocketSquared > 0 ? Math.Max(0, join - Math.Abs(rail - pocket)) : 0;
+            double extent = Math.Max(rail, pocket) + blend * blend / (4 * join);
+            top[i] = new WpfPoint(x, centerY - extent);
         }
+
+        var contour = new StreamGeometry();
+        using (var context = contour.Open())
+        {
+            context.BeginFigure(top[0], isFilled: true, isClosed: true);
+            for (int i = 1; i < top.Length; i++)
+                context.LineTo(top[i], isStroked: true, isSmoothJoin: true);
+            for (int i = top.Length - 2; i > 0; i--)
+                context.LineTo(new WpfPoint(top[i].X, 2 * centerY - top[i].Y), isStroked: true, isSmoothJoin: true);
+        }
+
+        contour.Freeze();
+        return contour;
     }
 
     private static double Fade(double progress, double start, double end)
@@ -212,15 +250,19 @@ internal sealed class WidgetSwitch : WpfCheckBox
             element.Opacity = opacity;
     }
 
-    private static DoubleAnimationUsingKeyFrames Glide(double from, double to) => new()
+    private static DoubleAnimationUsingKeyFrames Glide(double from, double to)
     {
-        FillBehavior = FillBehavior.Stop,
-        KeyFrames =
+        // The two directions have different travel times in the reference.
+        double duration = 110 + (to > from ? 190 : 157) * Math.Abs(to - from);
+        return new DoubleAnimationUsingKeyFrames
         {
-            new LinearDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)),
-            // The curve follows the lens positions sampled from the 60 FPS reference.
-            new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(120 + 160 * Math.Abs(to - from))),
-                new KeySpline(.34, .39, .57, .93))
-        }
-    };
+            FillBehavior = FillBehavior.Stop,
+            KeyFrames =
+            {
+                new LinearDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)),
+                new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(duration)),
+                    new KeySpline(.34, .39, .57, .93))
+            }
+        };
+    }
 }

@@ -22,16 +22,19 @@ internal sealed class HistoryStore(long maxBytes = HistoryStore.MaxBytes, int ma
     internal IReadOnlyList<HistoryEntry> Entries => entries;
     internal long Bytes { get; private set; }
 
-    internal HistoryEntry Add(ClipboardItem item, DateTime time, int copies = 1)
+    internal HistoryEntry? Add(ClipboardItem item, DateTime time)
     {
+        long size = item.Size;
+        if (size > maxBytes || maxEntries <= 0)
+            return null;
+
         var previous = entries.Find(entry => entry.Item.Kind == item.Kind && entry.Item.Key == item.Key);
         if (previous is not null)
             Remove(previous);
-        var entry = new HistoryEntry(item, time, (int)Math.Min(int.MaxValue, (long)copies + (previous?.Copies ?? 0)));
+        var entry = new HistoryEntry(item, time, (int)Math.Min(int.MaxValue, 1L + (previous?.Copies ?? 0)));
         entries.Insert(0, entry);
-        Bytes += item.Size;
-        while (entries.Count > maxEntries || Bytes > maxBytes)
-            Remove(entries[^1]);
+        Bytes += size;
+        EnforceLimits();
         return entry;
     }
 
@@ -43,9 +46,18 @@ internal sealed class HistoryStore(long maxBytes = HistoryStore.MaxBytes, int ma
 
     internal void AddOlder(HistoryEntry entry)
     {
+        long size = entry.Item.Size;
+        if (size > maxBytes || maxEntries <= 0)
+            return;
+
         int index = entries.FindIndex(candidate => candidate.Time < entry.Time);
         entries.Insert(index < 0 ? entries.Count : index, entry);
-        Bytes += entry.Item.Size;
+        Bytes += size;
+        EnforceLimits();
+    }
+
+    private void EnforceLimits()
+    {
         while (entries.Count > maxEntries || Bytes > maxBytes)
             Remove(entries[^1]);
     }

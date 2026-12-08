@@ -6,6 +6,8 @@ namespace PixelThumbs;
 internal sealed class QuickPreviewForm : Form
 {
     private Bitmap? picture;
+    private QuickPreviewModel? model;
+    private string headingText = "PIXELTHUMBS // БЫСТРЫЙ ПРОСМОТР";
     private readonly int requestedSize;
     private readonly Label details = new()
     {
@@ -37,6 +39,24 @@ internal sealed class QuickPreviewForm : Form
         picture?.Dispose();
         picture = image;
         details.Hide();
+        Invalidate();
+    }
+
+    internal void EnableModel(string path, ThumbnailStyle style)
+    {
+        model = new QuickPreviewModel(this, path, Math.Min(requestedSize, 512), style);
+        headingText = "ЛКМ — вращение · колесо — зум";
+        Invalidate();
+    }
+
+    internal bool HandleModelMouse(QuickPreviewInputHook.MouseMessage message, Point pointer, int delta) =>
+        model?.HandleMouse(message, pointer, delta) == true;
+
+    internal bool ContainsModel(Point pointer) => StageBounds.Contains(PointToClient(pointer));
+
+    internal void ModelUnavailable()
+    {
+        headingText = "3D-управление недоступно";
         Invalidate();
     }
 
@@ -86,7 +106,7 @@ internal sealed class QuickPreviewForm : Form
         var stage = StageBounds;
         const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-        TextRenderer.DrawText(e.Graphics, "PIXELTHUMBS // БЫСТРЫЙ ПРОСМОТР", Mono(8, FontStyle.Bold),
+        TextRenderer.DrawText(e.Graphics, headingText, Mono(8, FontStyle.Bold),
             new Rectangle(inset, 1, stage.Width, heading), Muted, flags);
         TextRenderer.DrawText(e.Graphics, Text, Mono(9),
             new Rectangle(inset, stage.Bottom, stage.Width, caption), Sand, flags);
@@ -119,7 +139,10 @@ internal sealed class QuickPreviewForm : Form
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            model?.Dispose();
             picture?.Dispose();
+        }
         base.Dispose(disposing);
     }
 

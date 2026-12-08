@@ -11,21 +11,37 @@ internal sealed record ClipboardDrop(string[] Paths, string? Text = null, string
     private const string UrlFormat = "UniformResourceLocatorW";
     private const string UriList = "text/uri-list";
 
-    internal static bool Supports(Data data, ClipboardKind types)
+    internal static bool Supports(Data data, ClipboardHistoryOptions options)
     {
         try
         {
-            return Has(ClipboardKind.Files, Formats.FileDrop) || Has(ClipboardKind.Image, Formats.Bitmap, "PNG") ||
-                Has(ClipboardKind.Text, UrlFormat, UriList, Formats.UnicodeText, Formats.Text);
+            ClipboardKind types = AllowedTypes(data, options);
+            return (types & ClipboardKind.Files) != 0 && Has(data, Formats.FileDrop) ||
+                (types & ClipboardKind.Image) != 0 && HasImage(data) ||
+                (types & ClipboardKind.Text) != 0 && (Has(data, UrlFormat) || Has(data, UriList) ||
+                    Has(data, Formats.UnicodeText) || Has(data, Formats.Text));
         }
         catch (Exception error) when (error is COMException or InvalidOperationException) { return false; }
-
-        bool Has(ClipboardKind type, params string[] formats) =>
-            (types & type) != 0 && formats.Any(format => data.GetDataPresent(format, autoConvert: false));
     }
 
-    internal static ClipboardDrop? Read(Data data, ClipboardKind types)
+    private static ClipboardKind AllowedTypes(Data data, ClipboardHistoryOptions options)
     {
+        var types = options.CaptureTypes;
+        if (types == 0 || !options.AnonymousEnabled)
+            return types;
+        // Use the same category priority as regular capture before considering alternate drop formats.
+        var kind = Has(data, Formats.FileDrop) ? ClipboardKind.Files :
+            HasImage(data) ? ClipboardKind.Image : ClipboardKind.Text;
+        return kind != ClipboardKind.Text && (options.AnonymousExclusions & (ClipboardPrivacyCategory)kind) != 0 ? 0 : types;
+    }
+
+    private static bool Has(Data data, string format) => data.GetDataPresent(format, autoConvert: false);
+
+    private static bool HasImage(Data data) => Has(data, Formats.Bitmap) || Has(data, "PNG");
+
+    internal static ClipboardDrop? Read(Data data, ClipboardHistoryOptions options)
+    {
+        ClipboardKind types = AllowedTypes(data, options);
         if ((types & ClipboardKind.Files) != 0 && data.GetData(Formats.FileDrop, false) is string[] paths)
         {
             var valid = paths.Where(path => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path))
@@ -55,16 +71,18 @@ internal sealed record ClipboardDrop(string[] Paths, string? Text = null, string
             ReadUrl(data.GetData(UriList, false), Encoding.UTF8);
         if (url is not null)
             text = url;
-        return text is null ? null : new([], text, data.GetData(Formats.Html, false) as string);
+        if (string.IsNullOrWhiteSpace(text) || options.AnonymousEnabled && !options.AllowsTextCapture(ShelfFilters.IsLink(text)))
+            return null;
+        return new([], text, data.GetData(Formats.Html, false) as string);
     }
 
     private static string? ReadUrl(object? data, Encoding encoding)
     {
         string? text = data switch
         {
-            string value => value,
-            MemoryStream { Length: > 0 and <= 65_536 } value => encoding.GetString(value.ToArray()),
-            byte[] { Length: > 0 and <= 65_536 } value => encoding.GetString(value),
+            string { Length: > 0 and <= ShelfFilters.MaxLinkLength } value => value,
+            MemoryStream { Length: > 0 and <= ShelfFilters.MaxLinkLength } value => encoding.GetString(value.ToArray()),
+            byte[] { Length: > 0 and <= ShelfFilters.MaxLinkLength } value => encoding.GetString(value),
             _ => null
         };
         return text?.TrimEnd('\0').Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)

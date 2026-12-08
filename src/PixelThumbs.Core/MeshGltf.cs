@@ -254,15 +254,15 @@ public static partial class MeshRenderer
                 return null;
 
             ReadOnlySpan<char> encoded = value.AsSpan(comma + 1);
-            int maximum = (encoded.Length / 4 + 1) * 3;
-            if (bufferBytes + maximum > MaxInputBytes)
+            if (!System.Buffers.Text.Base64.IsValid(encoded, out int decodedLength))
+                return null;
+            if (bufferBytes + decodedLength > MaxInputBytes)
                 throw new InvalidDataException("glTF exceeds the decoded buffer size limit.");
 
-            buffer = new byte[maximum];
-            if (!Convert.TryFromBase64Chars(encoded, buffer, out int bytes))
+            buffer = new byte[decodedLength];
+            if (!Convert.TryFromBase64Chars(encoded, buffer, out _))
                 return null;
-            Array.Resize(ref buffer, bytes);
-            bufferBytes += bytes;
+            bufferBytes += decodedLength;
             buffers.Add(index, buffer);
             return buffer;
         }

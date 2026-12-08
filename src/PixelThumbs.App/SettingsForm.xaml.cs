@@ -12,7 +12,9 @@ using System.Windows.Threading;
 using Bitmap = System.Drawing.Bitmap;
 using Brush = System.Windows.Media.Brush;
 using ActionResult = System.Windows.Forms.DialogResult;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using Point = System.Drawing.Point;
+using RadioButton = System.Windows.Controls.RadioButton;
 using Screen = System.Windows.Forms.Screen;
 
 namespace PixelThumbs;
@@ -46,6 +48,7 @@ public sealed partial class SettingsForm : Window
     private string? previewFile;
     private bool loading = true;
     private bool clipboardLoading;
+    private bool clipboardShortcutUnavailable;
     private bool dirty;
     private bool recoveredDraft;
     private PreviewCancellation? previewRender;
@@ -57,6 +60,7 @@ public sealed partial class SettingsForm : Window
     private bool closed;
     private bool shuttingDown;
     private FrameworkElement? currentPage;
+    private RadioButton? previousWidget;
     private int previewVersion;
     private int resolution = 256;
 
@@ -77,6 +81,8 @@ public sealed partial class SettingsForm : Window
         ClipboardChoice.Checked += (_, _) => ShowWumoSettings(false);
         ShowWumoSettings(false);
         DisplayClipboardOptions(savedSettings.ClipboardHistory);
+        ClipboardMonitor.DropDownOpened += (_, _) => RefreshClipboardMonitors(savedSettings.ClipboardHistory.Monitor);
+        ClipboardAnonymousShortcutButton.LostKeyboardFocus += (_, _) => StopClipboardShortcutCapture();
         QuickPreviewSize.ItemsSource = QuickPreviewKeys.Sizes.Select(size => new SizeOption(size, $"{size} × {size}")).ToArray();
         QuickPreviewSize.DisplayMemberPath = nameof(SizeOption.Label);
         QuickPreviewSize.SelectedValuePath = nameof(SizeOption.Pixels);
@@ -101,6 +107,7 @@ public sealed partial class SettingsForm : Window
         Deactivated += (_, _) =>
         {
             StopCapture();
+            StopClipboardShortcutCapture();
             PausePreview();
         };
         PreviewCard.IsVisibleChanged += (_, _) =>
@@ -110,9 +117,11 @@ public sealed partial class SettingsForm : Window
             else
                 PausePreview();
         };
-        Loaded += (_, _) => ArrangePanels();
+        Loaded += (_, _) => ArrangeNavigation();
+        SizeChanged += (_, _) => ArrangeNavigation();
+        PageFrame.SizeChanged += (_, _) => ArrangePanels();
         WorkspaceScroll.SizeChanged += (_, _) => ArrangePanels();
-        SizeChanged += (_, _) => ArrangePanels();
+        Summary.SizeChanged += (_, _) => ArrangePanels();
         StateChanged += (_, _) =>
         {
             if (WindowState == WindowState.Minimized)
@@ -125,6 +134,11 @@ public sealed partial class SettingsForm : Window
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (CapturingClipboardShortcut)
+            {
+                CaptureClipboardShortcut(e);
+                return;
+            }
             if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 e.Handled = true;
@@ -143,36 +157,90 @@ public sealed partial class SettingsForm : Window
     internal event Action<ClipboardHistoryOptions>? ClipboardOptionsSaved;
     internal event Action? ClipboardPreviewRequested;
     internal event Func<Task<string?>>? RestartRequested;
+    internal bool CapturingClipboardShortcut { get; private set; }
 
     private FormatRow? Selected => FormatList.SelectedItem as FormatRow;
 
     private Brush Ink(string key) => (Brush)FindResource(key);
 
-    private void ArrangePanels()
+    private void ArrangeNavigation()
     {
         if (!IsLoaded)
             return;
-        double width = WorkspaceArea.ActualWidth;
-        bool wide = width >= 900;
+
+        bool compact = ActualWidth < 840;
+        SidebarColumn.Width = new GridLength(compact ? 0 : 220);
+        Grid.SetRow(ApplicationSidebar, compact ? 0 : 1);
+        Grid.SetColumn(ApplicationSidebar, compact ? 1 : 0);
+        ApplicationSidebar.Margin = compact ? new(10, 10, 10, 0) : new(10, 10, 0, 0);
+        DockPanel.SetDock(WidgetsHeading, compact ? Dock.Left : Dock.Top);
+        WidgetsHeading.Margin = compact ? new(3, 0, 12, 0) : new(3, 0, 0, 4);
+        WidgetNavigation.Columns = compact ? 2 : 1;
+        ClipboardSwitch.Margin = compact ? new(8, 0, 0, 0) : new(0, 2, 0, 0);
+        ArrangePanels();
+    }
+
+    private void ArrangePanels()
+    {
+        double width = PageFrame.ActualWidth - 20;
+        if (!IsLoaded || width <= 0)
+            return;
+
+        bool wide = width >= 870;
         bool single = width < 550;
 
-        Workbench.ColumnDefinitions[0].Width = single ? new(1, GridUnitType.Star) : new(wide ? 266 : 220);
-        Workbench.ColumnDefinitions[1].Width = single ? new(0) : new(1, GridUnitType.Star);
-        Workbench.ColumnDefinitions[2].Width = wide ? new(1, GridUnitType.Star) : new(0);
+        Workbench.ColumnDefinitions[0].Width = single ? new(1, GridUnitType.Star) : new(wide ? 238 : 208);
+        Workbench.ColumnDefinitions[1].Width = new(single ? 0 : 12);
+        Workbench.ColumnDefinitions[2].Width = single ? new(0) : new(1, GridUnitType.Star);
+        Workbench.ColumnDefinitions[3].Width = new(wide ? 12 : 0);
+        Workbench.ColumnDefinitions[4].Width = wide ? new(1, GridUnitType.Star) : new(0);
         Workbench.RowDefinitions[0].Height = wide ? new(1, GridUnitType.Star) : GridLength.Auto;
         Workbench.RowDefinitions[1].Height = wide ? new(0) : GridLength.Auto;
         Workbench.RowDefinitions[2].Height = single ? GridLength.Auto : new(0);
-        Grid.SetColumn(StyleCard, single ? 0 : 1);
+        Grid.SetColumn(StyleCard, single ? 0 : 2);
         Grid.SetRow(StyleCard, single ? 1 : 0);
-        Grid.SetColumn(PreviewCard, wide ? 2 : 0);
+        Grid.SetColumn(PreviewCard, wide ? 4 : 0);
         Grid.SetRow(PreviewCard, wide ? 0 : single ? 2 : 1);
-        Grid.SetColumnSpan(PreviewCard, wide || single ? 1 : 2);
-        FormatCard.Margin = new Thickness(0, 0, single ? 0 : 10, wide ? 0 : 10);
-        StyleCard.Margin = new Thickness(0, 0, wide ? 10 : 0, wide ? 0 : 10);
-        Workbench.Height = wide ? Math.Max(478, WorkspaceScroll.ActualHeight - Summary.ActualHeight - Summary.Margin.Bottom) : double.NaN;
-        FormatCard.Height = wide ? double.NaN : 450;
-        FormatCard.VerticalAlignment = wide ? VerticalAlignment.Stretch : VerticalAlignment.Top;
-        PreviewCard.Height = wide ? double.NaN : 410;
+        Grid.SetColumnSpan(PreviewCard, wide || single ? 1 : 3);
+        FormatCard.Margin = StyleCard.Margin = new Thickness(0, 0, 0, wide ? 0 : 12);
+        Workbench.Height = wide
+            ? Math.Max(452, WorkspaceScroll.ActualHeight - Summary.ActualHeight - Summary.Margin.Bottom)
+            : double.NaN;
+        FormatList.MinHeight = single ? 85 : 128;
+        FormatList.MaxHeight = wide ? double.PositiveInfinity : single ? 194 : 356;
+        FormatList.VerticalAlignment = wide ? VerticalAlignment.Stretch : VerticalAlignment.Top;
+        StyleScroll.VerticalScrollBarVisibility = wide ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+
+        int clipboardColumns = width >= 760 ? 3 : width >= 520 ? 2 : 1;
+        for (int i = 1; i < ClipboardOptionsGrid.ColumnDefinitions.Count; i++)
+            ClipboardOptionsGrid.ColumnDefinitions[i].Width = i >= clipboardColumns * 2 - 1 ? new(0)
+                : i % 2 == 0 ? new(1, GridUnitType.Star) : new(12);
+        Grid.SetColumn(ClipboardPlacementCard, clipboardColumns == 1 ? 0 : 2);
+        Grid.SetRow(ClipboardPlacementCard, clipboardColumns == 1 ? 1 : 0);
+        Grid.SetColumn(ClipboardStorageCard, clipboardColumns == 3 ? 4 : 0);
+        Grid.SetRow(ClipboardStorageCard, clipboardColumns == 3 ? 0 : clipboardColumns == 2 ? 1 : 2);
+        Grid.SetColumnSpan(ClipboardStorageCard, clipboardColumns == 2 ? 3 : 1);
+        ClipboardTypesCard.Margin = ClipboardPlacementCard.Margin = new Thickness(0, 0, 0, clipboardColumns < 3 ? 12 : 0);
+    }
+
+    private void Workspace_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (WorkspaceScroll.ScrollableHeight <= 0 || e.OriginalSource is not Visual source)
+            return;
+
+        for (DependencyObject? element = source; element is not null && element != WorkspaceScroll;
+             element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is not ScrollViewer inner)
+                continue;
+            bool atEdge = e.Delta > 0 ? inner.VerticalOffset <= .5 : inner.VerticalOffset >= inner.ScrollableHeight - .5;
+            if (atEdge)
+            {
+                WorkspaceScroll.ScrollToVerticalOffset(WorkspaceScroll.VerticalOffset - e.Delta / 2d);
+                e.Handled = true;
+            }
+            return;
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -220,10 +288,11 @@ public sealed partial class SettingsForm : Window
     {
         if (WumoSettingsPage.Visibility == Visibility.Visible)
         {
-            PixelThumbsChoice.IsChecked = true;
+            (previousWidget ?? PixelThumbsChoice).IsChecked = true;
             return;
         }
 
+        previousWidget = ClipboardChoice.IsChecked == true ? ClipboardChoice : PixelThumbsChoice;
         PixelThumbsChoice.IsChecked = false;
         ClipboardChoice.IsChecked = false;
         ShowWumoSettings(true);
@@ -241,6 +310,7 @@ public sealed partial class SettingsForm : Window
         FrameworkElement page = visible ? WumoSettingsPage : ClipboardChoice.IsChecked == true ? ClipboardPage : PixelThumbsModule;
         if (page != currentPage)
         {
+            currentPage?.BeginAnimation(OpacityProperty, null);
             currentPage = page;
             RevealPage(page);
         }
@@ -257,16 +327,39 @@ public sealed partial class SettingsForm : Window
         ClipboardFiles.IsChecked = (value.Types & ClipboardKind.Files) != 0;
         ClipboardOther.IsChecked = (value.Types & ClipboardKind.Other) != 0;
         ClipboardDockEdge.SelectedIndex = (int)value.Edge;
+        ClipboardFeedback.SelectedIndex = value.CopyFeedback == ClipboardCopyFeedback.Checkmark ? 1 : 0;
+        ClipboardMascotSize.SelectedIndex = (int)value.MascotSize;
+        RefreshClipboardMonitors(value.Monitor);
+        ClipboardPersist.IsChecked = value.KeepBetweenSessions;
+        ClipboardExpire.SelectedIndex = Math.Max(0, Array.IndexOf(ClipboardExpirationHours, value.ExpireHours));
+        ClipboardAnonymous.IsChecked = value.AnonymousEnabled;
+        ClipboardAnonymousText.IsChecked = value.AnonymousCategories.HasFlag(ClipboardPrivacyCategory.Text);
+        ClipboardAnonymousLinks.IsChecked = value.AnonymousCategories.HasFlag(ClipboardPrivacyCategory.Links);
+        ClipboardAnonymousImages.IsChecked = value.AnonymousCategories.HasFlag(ClipboardPrivacyCategory.Image);
+        ClipboardAnonymousFiles.IsChecked = value.AnonymousCategories.HasFlag(ClipboardPrivacyCategory.Files);
+        ClipboardAnonymousOther.IsChecked = value.AnonymousCategories.HasFlag(ClipboardPrivacyCategory.Other);
+        UpdateClipboardShortcut();
+        clipboardLoading = false;
+    }
+
+    private void RefreshClipboardMonitors(string? monitor)
+    {
         var monitors = Screen.AllScreens.Select((screen, index) =>
             new ClipboardMonitorChoice(screen.DeviceName, $"Монитор {index + 1} · {screen.Bounds.Width} × {screen.Bounds.Height}")).ToList();
         monitors.Insert(0, new(null, "Основной монитор"));
-        if (value.Monitor is { } monitor && !monitors.Any(choice => choice.Device == monitor))
+        if (monitor is not null && !monitors.Any(choice => choice.Device == monitor))
             monitors.Add(new(monitor, "Отключённый монитор"));
+        if (ClipboardMonitor.ItemsSource is IEnumerable<ClipboardMonitorChoice> existing && existing.SequenceEqual(monitors))
+        {
+            ClipboardMonitor.SelectedItem = existing.First(choice => choice.Device == monitor);
+            return;
+        }
+
+        bool wasLoading = clipboardLoading;
+        clipboardLoading = true;
         ClipboardMonitor.ItemsSource = monitors;
-        ClipboardMonitor.SelectedItem = monitors.First(choice => choice.Device == value.Monitor);
-        ClipboardPersist.IsChecked = value.KeepBetweenSessions;
-        ClipboardExpire.SelectedIndex = Math.Max(0, Array.IndexOf(ClipboardExpirationHours, value.ExpireHours));
-        clipboardLoading = false;
+        ClipboardMonitor.SelectedItem = monitors.First(choice => choice.Device == monitor);
+        clipboardLoading = wasLoading;
     }
 
     private void ClipboardWidget_Changed(object sender, RoutedEventArgs e)
@@ -280,12 +373,77 @@ public sealed partial class SettingsForm : Window
     private void ClipboardPreview_Click(object sender, RoutedEventArgs e) => ClipboardPreviewRequested?.Invoke();
     private sealed record ClipboardMonitorChoice(string? Device, string Label);
 
+    private void ChangeClipboardShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        if (CapturingClipboardShortcut)
+        {
+            StopClipboardShortcutCapture();
+            return;
+        }
+        ClipboardAnonymousShortcutButton.Focus();
+        CapturingClipboardShortcut = true;
+        UpdateClipboardShortcut();
+    }
+
+    private void CaptureClipboardShortcut(KeyEventArgs e)
+    {
+        e.Handled = true;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key == Key.Escape)
+            StopClipboardShortcutCapture();
+        else if (!e.IsRepeat && new ClipboardShortcut((ClipboardShortcutModifiers)Keyboard.Modifiers,
+            KeyInterop.VirtualKeyFromKey(key)) is { IsValid: true } shortcut)
+        {
+            StopClipboardShortcutCapture();
+            SaveClipboardOptions(savedSettings.ClipboardHistory with { AnonymousShortcut = shortcut });
+        }
+    }
+
+    private void StopClipboardShortcutCapture()
+    {
+        if (!CapturingClipboardShortcut)
+            return;
+        CapturingClipboardShortcut = false;
+        UpdateClipboardShortcut();
+    }
+
+    private void ClearClipboardShortcut_Click(object sender, RoutedEventArgs e) =>
+        SaveClipboardOptions(savedSettings.ClipboardHistory with { AnonymousShortcut = null });
+
+    internal void UpdateClipboardOptions(ClipboardHistoryOptions value, bool shortcutUnavailable)
+    {
+        settings = settings with { ClipboardHistory = value };
+        savedSettings = savedSettings with { ClipboardHistory = value };
+        clipboardShortcutUnavailable = shortcutUnavailable;
+        DisplayClipboardOptions(value);
+    }
+
+    internal void SetClipboardShortcutUnavailable(bool unavailable)
+    {
+        clipboardShortcutUnavailable = unavailable;
+        UpdateClipboardShortcut();
+    }
+
+    internal void ShowClipboardSaveError(Exception error) =>
+        SetStatus($"Не удалось сохранить настройки истории. {error.Message}", "Rose");
+
+    private void UpdateClipboardShortcut()
+    {
+        var shortcut = savedSettings.ClipboardHistory.AnonymousShortcut;
+        ClipboardAnonymousShortcutButton.Content = CapturingClipboardShortcut ? "Нажмите сочетание" :
+            shortcut?.DisplayName() ?? "Назначить";
+        ClearClipboardShortcut.IsEnabled = shortcut is not null;
+        ClipboardShortcutStatus.Text = CapturingClipboardShortcut ? "Используйте Ctrl, Alt или Win. Esc отменяет назначение." :
+            clipboardShortcutUnavailable ? "Windows не приняла это сочетание. Выберите другое." : "";
+        ClipboardShortcutStatus.Foreground = Ink(CapturingClipboardShortcut ? "Secondary" : "Rose");
+        ClipboardShortcutStatus.Visibility = ClipboardShortcutStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void SaveClipboardOptions()
     {
         if (loading || clipboardLoading)
             return;
-        var previous = savedSettings.ClipboardHistory;
-        var next = new ClipboardHistoryOptions
+        SaveClipboardOptions(savedSettings.ClipboardHistory with
         {
             Enabled = ClipboardSwitch.IsChecked == true,
             Types = (ClipboardText.IsChecked == true ? ClipboardKind.Text : 0) |
@@ -293,24 +451,42 @@ public sealed partial class SettingsForm : Window
                 (ClipboardFiles.IsChecked == true ? ClipboardKind.Files : 0) |
                 (ClipboardOther.IsChecked == true ? ClipboardKind.Other : 0),
             Edge = (ClipboardEdge)Math.Max(0, ClipboardDockEdge.SelectedIndex),
+            CopyFeedback = ClipboardFeedback.SelectedIndex == 1 ? ClipboardCopyFeedback.Checkmark : ClipboardCopyFeedback.Animation,
+            MascotSize = (ClipboardMascotSize)Math.Max(0, ClipboardMascotSize.SelectedIndex),
             Monitor = (ClipboardMonitor.SelectedItem as ClipboardMonitorChoice)?.Device,
             KeepBetweenSessions = ClipboardPersist.IsChecked == true,
-            ExpireHours = ClipboardExpirationHours[Math.Max(0, ClipboardExpire.SelectedIndex)]
-        }.Normalize();
+            ExpireHours = ClipboardExpirationHours[Math.Max(0, ClipboardExpire.SelectedIndex)],
+            AnonymousEnabled = ClipboardAnonymous.IsChecked == true,
+            AnonymousCategories = (ClipboardAnonymousText.IsChecked == true ? ClipboardPrivacyCategory.Text : 0) |
+                (ClipboardAnonymousLinks.IsChecked == true ? ClipboardPrivacyCategory.Links : 0) |
+                (ClipboardAnonymousImages.IsChecked == true ? ClipboardPrivacyCategory.Image : 0) |
+                (ClipboardAnonymousFiles.IsChecked == true ? ClipboardPrivacyCategory.Files : 0) |
+                (ClipboardAnonymousOther.IsChecked == true ? ClipboardPrivacyCategory.Other : 0)
+        });
+    }
+
+    private void SaveClipboardOptions(ClipboardHistoryOptions requested)
+    {
+        var previous = savedSettings.ClipboardHistory;
+        var next = requested.Normalize();
         if (next != previous)
         {
             try { SettingsStore.Save(SettingsStore.Load() with { ClipboardHistory = next }); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 DisplayClipboardOptions(previous);
-                SetStatus($"Не удалось сохранить настройки истории. {error.Message}", "Rose");
+                ShowClipboardSaveError(error);
                 return;
             }
             settings = settings with { ClipboardHistory = next };
             savedSettings = savedSettings with { ClipboardHistory = next };
+            UpdateClipboardShortcut();
             ClipboardOptionsSaved?.Invoke(next);
+            if (ClipboardChoice.IsChecked == true)
+                ShowEditStatus();
         }
-        DisplayClipboardOptions(next);
+        if (next != requested)
+            DisplayClipboardOptions(next);
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e) => SwitchWidgetPage(true);
@@ -347,6 +523,7 @@ public sealed partial class SettingsForm : Window
         if ((WidgetSettingsScroll.Visibility == Visibility.Visible) == widgetSettings)
             return;
 
+        (widgetSettings ? WorkspaceScroll : WidgetSettingsScroll).BeginAnimation(OpacityProperty, null);
         WorkspaceScroll.Visibility = widgetSettings ? Visibility.Collapsed : Visibility.Visible;
         WidgetSettingsScroll.Visibility = widgetSettings ? Visibility.Visible : Visibility.Collapsed;
         ThumbnailsTab.Tag = widgetSettings ? null : "Active";
@@ -359,8 +536,8 @@ public sealed partial class SettingsForm : Window
     {
         if (!IsLoaded)
             return;
-        double fromOpacity = page.Opacity < 1 ? page.Opacity : .86;
-        page.BeginAnimation(OpacityProperty, UiMotion.Enabled ? UiMotion.EaseOut(fromOpacity, 1, 300) : null);
+        double fromOpacity = Math.Min(page.Opacity, .92);
+        page.BeginAnimation(OpacityProperty, UiMotion.Enabled ? UiMotion.EaseOut(fromOpacity, 1, 180) : null);
     }
 
     private void Search_Changed(object sender, TextChangedEventArgs e)

@@ -323,6 +323,11 @@ internal sealed class QuickPreviewHotkey : IDisposable
             }
             window.ShowImage(image);
             image = null;
+            string extension = Path.GetExtension(path);
+            if (key == QuickPreviewKeys.Space && MeshRenderer.SupportsMesh(extension.TrimStart('.').ToLowerInvariant()) &&
+                hook?.StartPreviewMouse((message, pointer, delta) =>
+                    selectedView is not null && window.HandleModelMouse(message, pointer, delta)) == true)
+                window.EnableModel(path, snapshot.Formats[extension].Style ?? snapshot.DefaultStyle);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
@@ -378,6 +383,7 @@ internal sealed class QuickPreviewHotkey : IDisposable
         var pending = rendering;
         rendering = null;
         pending?.Cancel();
+        hook?.StopPreviewMouse();
         preview?.Dispose();
         preview = null;
         previewPath = null;

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,11 +22,16 @@ internal sealed partial class ClipboardShelf : Window
     private readonly DispatcherTimer closeTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer searchTimer = new() { Interval = TimeSpan.FromMilliseconds(90) };
+    private readonly DispatcherTimer copyTimer = new() { Interval = TimeSpan.FromMilliseconds(ShelfMotion.CopyDuration) };
     private ClipboardHistoryOptions options = new();
+    private CopyMascot? copyMascot;
+    private ImageSource? copyStill;
+    private double copyTabDepth = ShelfMotion.DefaultCopyTabDepth;
     private IReadOnlyList<HistoryEntry> history = [];
+    private readonly ObservableCollection<ShelfRow> rows = [];
     private bool dragging, menuOpen, externalDrag, positioning, keyboardActive;
     private bool enabled, expanded, rendering, suppressHover;
-    private long motionStarted, copyStarted;
+    private long motionStarted, copyStarted, mascotStarted;
     private double progress, motionFrom, motionTo, copyAmplitude, copyFrom;
     private double motionFromVelocity, motionVelocity;
     private int motionDuration;
@@ -38,20 +44,20 @@ internal sealed partial class ClipboardShelf : Window
     internal ClipboardShelf()
     {
         InitializeComponent();
+        Entries.ItemsSource = rows;
         Categories.ItemsSource = new CategoryChoice[]
         {
             new("Все", ShelfFilter.All), new("Текст", ShelfFilter.Text), new("Ссылки", ShelfFilter.Links),
             new("Изображения", ShelfFilter.Images), new("Файлы", ShelfFilter.Files), new("Другое", ShelfFilter.Other)
         };
         Categories.SelectedIndex = 0;
-        Categories.Loaded += (_, _) => UpdateCategoryButtons(animate: false);
         SourceInitialized += (_, _) => PanelPlacement.Configure(this);
         MouseEnter += (_, e) =>
         {
             closeTimer.Stop();
             TryHover(e);
         };
-        MouseMove += (_, e) => { if (!expanded && copyStarted != 0) TryHover(e); };
+        MouseMove += (_, e) => { if (!expanded) TryHover(e); };
         MouseLeftButtonUp += (_, _) => { if (!expanded && !suppressHover) Open(); };
         MouseLeave += PointerLeft;
         PreviewKeyDown += KeyPressed;
@@ -67,15 +73,24 @@ internal sealed partial class ClipboardShelf : Window
                 !MorphRoot.Clip.FillContains(PointFromScreen(new System.Windows.Point(pointer.X, pointer.Y))))
                 Collapse();
         };
-        statusTimer.Tick += (_, _) => { statusTimer.Stop(); Status.Visibility = Visibility.Collapsed; };
-        searchTimer.Tick += (_, _) => { searchTimer.Stop(); Refresh(); };
+        statusTimer.Tick += (_, _) => { statusTimer.Stop(); StatusFrame.Visibility = Visibility.Collapsed; };
+        searchTimer.Tick += (_, _) => { searchTimer.Stop(); RefreshFilter(); };
+        copyTimer.Tick += (_, _) =>
+        {
+            copyTimer.Stop();
+            copyAmplitude = 0;
+            ApplyFrame();
+        };
         Closed += (_, _) =>
         {
             enabled = false;
             closeTimer.Stop();
             statusTimer.Stop();
             searchTimer.Stop();
+            copyTimer.Stop();
             StopRendering();
+            rows.Clear();
+            history = [];
         };
     }
 
@@ -88,7 +103,18 @@ internal sealed partial class ClipboardShelf : Window
 
     internal void Configure(ClipboardHistoryOptions value)
     {
+        if (copyStill is null || options.CopyFeedback != value.CopyFeedback || options.Edge != value.Edge ||
+            options.MascotSize != value.MascotSize)
+            SetCopyFeedback(value);
+        if (externalDrag && (options.CaptureTypes != value.CaptureTypes || options.AnonymousExclusions != value.AnonymousExclusions))
+        {
+            externalDrag = false;
+            DropTarget.Visibility = Visibility.Collapsed;
+        }
         options = value;
+        ToolbarFrame.SetResourceReference(Border.BorderBrushProperty, value.AnonymousEnabled ? "AnonymousStrip" : "Line");
+        System.Windows.Automation.AutomationProperties.SetHelpText(this,
+            value.AnonymousEnabled ? "Анонимный режим включён" : "");
         enabled = true;
         new WindowInteropHelper(this).EnsureHandle();
         Reposition();
@@ -125,9 +151,52 @@ internal sealed partial class ClipboardShelf : Window
     {
         if (!enabled)
             return;
+        copyTimer.Stop();
+        if (!UiMotion.Enabled)
+        {
+            copyStarted = 0;
+            copyAmplitude = 1;
+            ApplyFrame();
+            copyTimer.Start();
+            return;
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        // Keep the file in the mascot's paws while successive copies extend the feedback.
+        if (copyStarted == 0)
+            mascotStarted = now;
         copyFrom = copyAmplitude;
-        copyStarted = Stopwatch.GetTimestamp();
+        copyStarted = now;
         EnsureRendering();
+    }
+
+    private void SetCopyFeedback(ClipboardHistoryOptions value)
+    {
+        copyMascot = value.CopyFeedback == ClipboardCopyFeedback.Checkmark ? null :
+            value.Edge == ClipboardEdge.Top ? CopyMascot.WebDrop : CopyMascot.FileCatch;
+        copyStill = copyMascot?.Still ?? (ImageSource)FindResource("CopiedCheckmark");
+        ToolbarCopied.Source = TabCopied.Source = copyStill;
+        ToolbarCopied.Stretch = TabCopied.Stretch = copyMascot is null ? Stretch.None : Stretch.Uniform;
+
+        var (toolbarWidth, tabWidth) = (copyMascot is null ? ClipboardMascotSize.Compact : value.MascotSize) switch
+        {
+            ClipboardMascotSize.Compact => (36, 24),
+            ClipboardMascotSize.ExtraLarge => (54, 42),
+            _ => (48, 36)
+        };
+        const double aspectHeight = 7d / 6;
+        ToolbarCopied.Width = toolbarWidth;
+        ToolbarCopied.Height = toolbarWidth * aspectHeight;
+        TabCopied.Width = tabWidth;
+        TabCopied.Height = tabWidth * aspectHeight;
+        ToolbarSearchColumn.MinWidth = ToolbarActionsColumn.MinWidth = toolbarWidth + CategoryCounter.Width + ClearShelf.Width;
+        double tabImageDepth = ShelfMotion.Horizontal(value.Edge) ? TabCopied.Height : TabCopied.Width;
+        copyTabDepth = copyMascot is null ? ShelfMotion.DefaultCopyTabDepth :
+            Math.Max(ShelfMotion.DefaultCopyTabDepth, tabImageDepth + 4);
+
+        copyTimer.Stop();
+        copyStarted = 0;
+        copyAmplitude = 0;
     }
 
     private void Collapse(bool immediate = false)
@@ -160,7 +229,7 @@ internal sealed partial class ClipboardShelf : Window
         if (suppressHover)
             return;
         // Animated pixels can appear beneath a stationary pointer outside the normal tab.
-        if (!expanded && copyStarted != 0)
+        if (!expanded && ShelfMotion.CopyOpacity(copyAmplitude) > 0)
         {
             var resting = ShelfMotion.Frame(Width, Height, options.Edge, progress);
             if (!ShelfMotion.CreateClip(resting.Contour, options.Edge).FillContains(e.GetPosition(this)))
@@ -219,9 +288,12 @@ internal sealed partial class ClipboardShelf : Window
         double paddingX = layout.Padding + (horizontal ? shoulder : 0);
         double paddingY = layout.Padding + (horizontal ? 0 : shoulder);
         Surface.Padding = new Thickness(paddingX, paddingY, paddingX, paddingY);
-        Resources["ShelfCardGap"] = horizontal ? new Thickness(0, 0, 10, 3) : new Thickness(0, 0, 4, 7);
-        Resources["ShelfCardWidth"] = horizontal ? Math.Min(layout.CardWidth, Math.Max(1, Width - 2 * paddingX)) : double.NaN;
-        Resources["ShelfPreviewHeight"] = horizontal ? layout.PreviewHeight : layout.PreviewHeight + 23;
+        var cardGap = horizontal ? new Thickness(0, 0, 10, 3) : new Thickness(0, 0, 4, 7);
+        double cardSpace = Width - 2 * paddingX - cardGap.Right;
+        Resources["ShelfCardGap"] = cardGap;
+        Resources["ShelfCardWidth"] = Math.Max(1, horizontal
+            ? Math.Min(layout.CardWidth, cardSpace)
+            : cardSpace - SystemParameters.VerticalScrollBarWidth);
         var cards = (ItemsPanelTemplate)FindResource(horizontal ? "HorizontalShelfCards" : "VerticalShelfCards");
         if (Entries.ItemsPanel != cards)
             Entries.ItemsPanel = cards;
@@ -285,7 +357,7 @@ internal sealed partial class ClipboardShelf : Window
         motionVelocity = 0;
         progress = motionTo;
         if (!expanded)
-            Entries.ItemsSource = null;
+            rows.Clear();
     }
 
     private void StopRendering()
@@ -298,7 +370,8 @@ internal sealed partial class ClipboardShelf : Window
 
     private void ApplyFrame()
     {
-        var frame = ShelfMotion.Frame(Width, Height, options.Edge, progress, copyAmplitude);
+        bool animate = UiMotion.Enabled;
+        var frame = ShelfMotion.Frame(Width, Height, options.Edge, progress, copyAmplitude, copyTabDepth);
         var clipKey = (options.Edge, frame.Contour);
         if (appliedClip != clipKey)
         {
@@ -307,20 +380,33 @@ internal sealed partial class ClipboardShelf : Window
         }
         Surface.Visibility = frame.ToolbarOpacity > 0 ? Visibility.Visible : Visibility.Hidden;
         Surface.IsHitTestVisible = expanded && frame.BodyOpacity > .78;
+        AnonymousTab.Opacity = options.AnonymousEnabled ? Math.Max(0, 1 - progress * 4) : 0;
         ToolbarFrame.Opacity = frame.ToolbarOpacity;
         ToolbarOffset.X = frame.ToolbarOffset.X;
         ToolbarOffset.Y = frame.ToolbarOffset.Y;
-        ShelfBody.Opacity = DropTarget.Opacity = Status.Opacity = frame.BodyOpacity;
+        ShelfBody.Opacity = DropTarget.Opacity = frame.BodyOpacity;
         ShelfBodyOffset.X = frame.BodyOffset.X;
         ShelfBodyOffset.Y = frame.BodyOffset.Y;
         double copyOpacity = ShelfMotion.CopyOpacity(copyAmplitude);
-        var copyOffset = ShelfMotion.TowardEdge(options.Edge) * (10 * (1 - copyAmplitude));
         ToolbarCopied.Opacity = copyOpacity;
-        ToolbarCopiedOffset.X = copyOffset.X;
-        ToolbarCopiedOffset.Y = copyOffset.Y;
         TabCopied.Opacity = copyOpacity * Math.Max(0, 1 - progress * 4);
+        bool showToolbarFeedback = copyOpacity > 0 && frame.ToolbarOpacity > 0;
+        if (!showToolbarFeedback && TabCopied.Opacity == 0)
+            return;
+
+        var pose = animate && copyMascot is not null ? copyMascot.At(Stopwatch.GetElapsedTime(mascotStarted)) : copyStill;
+        if (showToolbarFeedback)
+            ToolbarCopied.Source = pose;
         if (TabCopied.Opacity > 0)
         {
+            TabCopied.Source = pose;
+            bool horizontal = ShelfMotion.Horizontal(options.Edge);
+            double shapeDepth = horizontal ? frame.Bounds.Height : frame.Bounds.Width;
+            double imageDepth = horizontal ? TabCopied.Height : TabCopied.Width;
+            TabCopiedScale.ScaleX = TabCopiedScale.ScaleY = Math.Clamp((shapeDepth - 4) / imageDepth, 0, 1);
+            var copyOffset = animate && copyMascot is null
+                ? ShelfMotion.TowardEdge(options.Edge) * (10 * (1 - copyAmplitude))
+                : default;
             TabCopiedOffset.X = frame.Bounds.Left + (frame.Bounds.Width - TabCopied.Width) / 2 + copyOffset.X;
             TabCopiedOffset.Y = frame.Bounds.Top + (frame.Bounds.Height - TabCopied.Height) / 2 + copyOffset.Y;
         }
@@ -352,6 +438,10 @@ internal sealed partial class ClipboardShelf : Window
         history = items;
         if (expanded)
             Refresh();
+        else
+            for (int i = rows.Count - 1; i >= 0; i--)
+                if (!items.Contains(rows[i].Entry))
+                    rows.RemoveAt(i);
     }
 
     private ShelfFilter Filter => Categories.SelectedItem is CategoryChoice choice ? choice.Category : ShelfFilter.All;
@@ -367,57 +457,58 @@ internal sealed partial class ClipboardShelf : Window
             return;
         var category = CategoryEntries().ToArray();
         string query = Query;
-        var rows = category.Where(entry => ShelfFilters.Matches(entry.Item, ShelfFilter.All, query))
-            .Select(entry => new ShelfRow(entry)).ToArray();
-        Entries.ItemsSource = rows;
+        var matches = category.Where(entry => ShelfFilters.Matches(entry.Item, ShelfFilter.All, query)).ToArray();
+        UpdateRows(matches);
         CategoryCount.Text = category.Length.ToString();
-        if (rows.Length == 0)
+        if (matches.Length == 0)
         {
             Empty.Text = query.Length > 0 ? "Ничего не найдено" :
                 Filter == ShelfFilter.All ? "История пуста" : "В этой категории пока пусто";
             EmptyHint.Text = query.Length > 0 ? "Измените поисковый запрос" :
                 "Скопируйте или перетащите сюда то, что хотите сохранить";
         }
-        EmptyState.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyState.Visibility = matches.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearShelf.IsEnabled = history.Count > 0;
+    }
+
+    private void UpdateRows(HistoryEntry[] matches)
+    {
+        var wanted = new HashSet<HistoryEntry>(matches, ReferenceEqualityComparer.Instance);
+        for (int i = rows.Count - 1; i >= 0; i--)
+            if (!wanted.Contains(rows[i].Entry))
+                rows.RemoveAt(i);
+
+        for (int i = 0; i < matches.Length; i++)
+        {
+            var entry = matches[i];
+            if (i < rows.Count && ReferenceEquals(rows[i].Entry, entry))
+                continue;
+            int existing = i;
+            while (existing < rows.Count && !ReferenceEquals(rows[existing].Entry, entry))
+                existing++;
+            if (existing < rows.Count)
+                rows.Move(existing, i);
+            else
+                rows.Insert(i, new ShelfRow(entry));
+        }
+    }
+
+    private void RefreshFilter()
+    {
+        if (!expanded)
+            return;
+        Refresh();
+        FindScroller(Entries)?.ScrollToHome();
     }
 
     private void Search_Changed(object sender, TextChangedEventArgs e) { searchTimer.Stop(); searchTimer.Start(); }
 
     private void Category_Changed(object sender, SelectionChangedEventArgs e)
     {
-        Refresh();
-        bool animate = expanded && UiMotion.Enabled;
-        UpdateCategoryButtons(animate);
-        if (!animate || e.RemovedItems.Count == 0)
-        {
-            CategoryContent.BeginAnimation(OpacityProperty, null);
-            CategoryContentOffset.BeginAnimation(TranslateTransform.XProperty, null);
-            return;
-        }
-
-        int previous = Categories.Items.IndexOf(e.RemovedItems[0]);
-        int direction = Categories.SelectedIndex > previous ? 1 : -1;
-        double opacity = CategoryContent.Opacity < 1 ? CategoryContent.Opacity : .87;
-        double offset = CategoryContentOffset.X;
-        CategoryContent.BeginAnimation(OpacityProperty, UiMotion.EaseOut(opacity, 1, 150));
-        CategoryContentOffset.BeginAnimation(TranslateTransform.XProperty,
-            UiMotion.EaseOut(Math.Abs(offset) > .1 ? offset : 3 * direction, 0, 180));
-    }
-
-    private void UpdateCategoryButtons(bool animate)
-    {
-        var expansion = ShelfCategoryPanel.ExpansionProperty;
-        for (int i = 0; i < Categories.Items.Count; i++)
-        {
-            if (Categories.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem item)
-                continue;
-
-            double from = ShelfCategoryPanel.GetExpansion(item);
-            double to = item.IsSelected ? 1 : 0;
-            ShelfCategoryPanel.SetExpansion(item, to);
-            item.BeginAnimation(expansion, animate && from != to ? UiMotion.EaseOut(from, to, 180) : null);
-        }
+        RefreshFilter();
+        double from = Math.Min(CategoryContent.Opacity, .92);
+        CategoryContent.BeginAnimation(OpacityProperty,
+            expanded && UiMotion.Enabled && e.RemovedItems.Count > 0 ? UiMotion.EaseOut(from, 1, 150) : null);
     }
 
     private void Search_Click(object sender, MouseButtonEventArgs e)
@@ -522,7 +613,7 @@ internal sealed partial class ClipboardShelf : Window
     {
         try
         {
-            if (enabled && !dragging && ClipboardDrop.Read(data, options.Types) is { } item)
+            if (enabled && !dragging && ClipboardDrop.Read(data, options) is { } item)
             {
                 Imported?.Invoke(item);
                 return true;
@@ -539,7 +630,7 @@ internal sealed partial class ClipboardShelf : Window
     private void OnDrag(object sender, DragEventArgs e)
     {
         var effect = SafeEffect(e.AllowedEffects);
-        bool accepted = !dragging && effect != DragDropEffects.None && ClipboardDrop.Supports(e.Data, options.Types);
+        bool accepted = !dragging && effect != DragDropEffects.None && ClipboardDrop.Supports(e.Data, options);
         if (accepted && !externalDrag)
         {
             Open();
@@ -560,7 +651,7 @@ internal sealed partial class ClipboardShelf : Window
         if (!enabled)
             return;
         Status.Text = message;
-        Status.Visibility = Visibility.Visible;
+        StatusFrame.Visibility = Visibility.Visible;
         statusTimer.Stop();
         statusTimer.Start();
     }

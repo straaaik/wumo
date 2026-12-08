@@ -11,6 +11,8 @@ public static partial class WorkerClient
 {
     internal sealed class DesktopMeshPreview : IDisposable
     {
+        internal const float MinimumZoom = 0.35f;
+        internal const float MaximumZoom = 4;
         private readonly string path;
         private readonly DateTime modified;
         private readonly int length;
@@ -41,6 +43,9 @@ public static partial class WorkerClient
             DesktopMeshPreview? session = null;
             try
             {
+                const FileAttributes recallOnDataAccess = (FileAttributes)0x400000;
+                if ((File.GetAttributes(path) & (FileAttributes.Offline | recallOnDataAccess)) != 0)
+                    return null;
                 var modified = File.GetLastWriteTimeUtc(path);
                 using var source = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 if (source.Length <= 0 || source.Length > RenderPipeline.MaximumInputFor(extension))
@@ -74,6 +79,10 @@ public static partial class WorkerClient
                 process = null;
                 job = null;
                 return opened;
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                return null; // The worker exceeded its startup deadline.
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
             {
@@ -111,7 +120,8 @@ public static partial class WorkerClient
             return file.Exists && file.LastWriteTimeUtc == modified && file.Length == length;
         }
 
-        internal byte[]? Render(int size, ThumbnailStyle style, CancellationToken cancellation)
+        internal byte[]? Render(int size, ThumbnailStyle style, CancellationToken cancellation,
+            float zoom = 1, bool reducedQuality = false, bool geometryOnly = false)
         {
             using var deadline = Deadline(cancellation);
             using var kill = deadline.Token.Register(() => RenderJob.Terminate(job));
@@ -127,6 +137,9 @@ public static partial class WorkerClient
                 input.Write(style.Pitch);
                 input.Write(style.Lighting);
                 input.Write(style.Margin);
+                input.Write(zoom);
+                input.Write(reducedQuality);
+                input.Write(geometryOnly);
                 input.Flush();
                 if (!output.ReadBoolean())
                     return null;
@@ -139,6 +152,35 @@ public static partial class WorkerClient
             {
                 cancellation.ThrowIfCancellationRequested();
                 return null;
+            }
+        }
+
+        internal Bitmap? RenderModel(int size, ThumbnailStyle style, float zoom, bool reducedQuality,
+            CancellationToken cancellation)
+        {
+            if (Render(size, style, cancellation, zoom, reducedQuality, geometryOnly: true) is not { } pixels)
+                return null;
+
+            var bitmap = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
+            try
+            {
+                var data = bitmap.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.WriteOnly, bitmap.PixelFormat);
+                try
+                {
+                    int stride = size * 4;
+                    if (data.Stride == stride)
+                        Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+                    else
+                        for (int row = 0; row < size; row++)
+                            Marshal.Copy(pixels, row * stride, data.Scan0 + row * data.Stride, stride);
+                }
+                finally { bitmap.UnlockBits(data); }
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
             }
         }
 
@@ -173,7 +215,7 @@ public static partial class WorkerClient
         {
             using var model = Spool(reader.BaseStream, limit, length, leaveInputOpen: true);
             using var output = new BinaryWriter(Console.OpenStandardOutput());
-            var geometry = new Lazy<Func<int, ThumbnailStyle, Bitmap?>?>(() => MeshRenderer.PreparePreview(model, extension));
+            var geometry = new Lazy<MeshRenderer.PreparedPreview?>(() => MeshRenderer.PreparePreview(model, extension));
             byte[] pixels = [];
             while (true)
             {
@@ -192,9 +234,14 @@ public static partial class WorkerClient
                     Lighting = reader.ReadSingle(),
                     Margin = reader.ReadSingle(),
                 }.Normalize();
-                using Bitmap? bitmap = (style.PreferEmbedded ? RenderPipeline.RenderEmbedded(model, extension, size, style) : null)
-                    ?? geometry.Value?.Invoke(size, style)
-                    ?? (!style.PreferEmbedded ? RenderPipeline.RenderEmbedded(model, extension, size, style) : null);
+                float zoom = reader.ReadSingle();
+                zoom = float.IsFinite(zoom) ? Math.Clamp(zoom, DesktopMeshPreview.MinimumZoom, DesktopMeshPreview.MaximumZoom) : 1;
+                bool reducedQuality = reader.ReadBoolean();
+                bool geometryOnly = reader.ReadBoolean();
+                using Bitmap? bitmap = (style.PreferEmbedded && !geometryOnly
+                        ? RenderPipeline.RenderEmbedded(model, extension, size, style) : null)
+                    ?? geometry.Value?.Invoke(size, style, zoom, reducedQuality)
+                    ?? (!style.PreferEmbedded && !geometryOnly ? RenderPipeline.RenderEmbedded(model, extension, size, style) : null);
                 output.Write(bitmap is not null);
                 if (bitmap is not null)
                     WriteFrame(bitmap);
@@ -210,8 +257,11 @@ public static partial class WorkerClient
                 var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
                 try
                 {
-                    for (int row = 0; row < bitmap.Height; row++)
-                        Marshal.Copy(data.Scan0 + row * data.Stride, pixels, row * stride, stride);
+                    if (data.Stride == stride)
+                        Marshal.Copy(data.Scan0, pixels, 0, count);
+                    else
+                        for (int row = 0; row < bitmap.Height; row++)
+                            Marshal.Copy(data.Scan0 + row * data.Stride, pixels, row * stride, stride);
                 }
                 finally { bitmap.UnlockBits(data); }
                 output.Write(pixels);

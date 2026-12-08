@@ -12,7 +12,7 @@ public static partial class MeshRenderer
     private static readonly Vector3 Light = Vector3.Normalize(new Vector3(-0.45f, 0.77f, 0.6f));
 
     private static Bitmap? Draw(IEnumerable<Triangle> triangles, int size, ThumbnailStyle style,
-        long reading, Action<TimeSpan, TimeSpan>? timings)
+        long reading, Action<TimeSpan, TimeSpan>? timings, float zoom = 1, bool reducedQuality = false)
     {
         size = Math.Clamp(size, 16, 512);
         const float radians = MathF.PI / 180;
@@ -27,8 +27,8 @@ public static partial class MeshRenderer
         }
 
         float margin = Math.Clamp(FiniteOr(style.Margin, 0.12f), 0, 0.35f);
-        float coverage = 1 - margin * 2;
-        int preferredSize = size <= 256 && bounds.Count <= 75_000 ? size * 2 : size;
+        float coverage = (1 - margin * 2) * zoom;
+        int preferredSize = !reducedQuality && size <= 256 && bounds.Count <= 75_000 ? size * 2 : size;
         int rasterSize = RasterResolution(bounds, preferredSize, coverage);
         int background = style.Transparent ? 0 : unchecked((int)0xff000000) | (style.BackgroundColor & 0xffffff);
         var pixels = new int[rasterSize * rasterSize];
@@ -36,7 +36,7 @@ public static partial class MeshRenderer
         Array.Fill(pixels, background);
         Array.Fill(depth, float.NegativeInfinity);
 
-        if (bounds.Span > 1e-20f)
+        if (bounds.Span > 0)
         {
             float pixelSpan = (rasterSize - 2) * coverage;
             var projection = new Projection(rotation, bounds.Origin, (bounds.Min + bounds.Max) * 0.5f,
@@ -79,15 +79,23 @@ public static partial class MeshRenderer
     private static Bitmap CreateBitmap(int[] pixels, int size)
     {
         var bitmap = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
-        BitmapData data = bitmap.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.WriteOnly, bitmap.PixelFormat);
         try
         {
-            for (int row = 0; row < size; row++)
-                Marshal.Copy(pixels, row * size, data.Scan0 + row * data.Stride, size);
+            BitmapData data = bitmap.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.WriteOnly, bitmap.PixelFormat);
+            try
+            {
+                if (data.Stride == size * sizeof(int))
+                    Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+                else
+                    for (int row = 0; row < size; row++)
+                        Marshal.Copy(pixels, row * size, data.Scan0 + row * data.Stride, size);
+            }
+            finally { bitmap.UnlockBits(data); }
         }
-        finally
+        catch
         {
-            bitmap.UnlockBits(data);
+            bitmap.Dispose();
+            throw;
         }
         return bitmap;
     }
@@ -120,7 +128,7 @@ public static partial class MeshRenderer
 
     private static int RasterResolution(RasterBounds bounds, int preferred, float coverage)
     {
-        if (bounds.Span <= 1e-20f)
+        if (bounds.Span <= 0)
             return preferred;
         // Measure the work before drawing so late facets remain visible too.
         int low = 8, high = preferred;

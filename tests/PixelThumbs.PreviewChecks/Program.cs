@@ -64,9 +64,9 @@ internal static class Program
                 Assert(FocusExplorer(explorer), "The fixture Explorer window could not take focus.");
             string profile = Directory.CreateDirectory(Path.Combine(root, "profile")).FullName;
             CheckPreview(executable, profile, window, models, mouse: false, requireHidden: options.Contains("--require-hidden"));
-            CheckPreview(executable, profile, window, models, mouse: true);
             if (options.Where(option => option is not ("--desktop" or "--require-hidden" or "--isolated-preview" or "--wait-for-focus")).ToArray() is { Length: > 0 } fixtures)
                 CheckCadPreviews(executable, profile, window, models, fixtures);
+            CheckPreview(executable, profile, window, models, mouse: true);
             if (options.Contains("--desktop"))
                 CheckDesktop(executable, profile, models);
             if (!isolatedPreview)
@@ -145,17 +145,20 @@ internal static class Program
 
     private static void CheckNativeSelection(AutomationElement window, nint explorer, string models)
     {
-        nint view = 0;
-        EnumChildWindows(explorer, (child, _) =>
+        nint view = WaitFor(() =>
         {
-            var name = new StringBuilder(64);
-            GetClassName(child, name, name.Capacity);
-            if (name.ToString() != "SHELLDLL_DefView" || !IsWindowVisible(child))
-                return true;
-            view = child;
-            return false;
-        }, 0);
-        Assert(view != 0, "The fixture does not expose an Explorer file pane.");
+            nint pane = 0;
+            EnumChildWindows(explorer, (child, _) =>
+            {
+                var name = new StringBuilder(64);
+                GetClassName(child, name, name.Capacity);
+                if (name.ToString() != "SHELLDLL_DefView" || !IsWindowVisible(child))
+                    return true;
+                pane = child;
+                return false;
+            }, 0);
+            return pane == 0 ? (nint?)null : pane;
+        }, "the Explorer file pane");
         var context = new QuickPreviewTarget.FocusedView(explorer, view, false);
         foreach (string file in new[] { "A.stl", "B.stl", "Folder.stl" }.Concat(UnsupportedFiles))
         {
@@ -206,6 +209,7 @@ internal static class Program
                 Console.WriteLine($"PASS {file}: {reason ?? "384×384 image"}.");
             }
             string changed = Path.Combine(temp.FullName, "B.stl");
+            CheckInteractivePreview(assembly, changed);
             File.WriteAllText(changed, "corrupt replacement");
             var updated = ((Bitmap? Image, string Properties, string Reason))load.Invoke(hook,
                 [changed, settings, CancellationToken.None])!;
@@ -221,6 +225,107 @@ internal static class Program
             return 1;
         }
         finally { temp.Delete(recursive: true); }
+    }
+
+    private static void CheckInteractivePreview(Assembly assembly, string path)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = assembly.GetType("PixelThumbs.QuickPreviewForm", throwOnError: true)!;
+        using var form = (Form)Activator.CreateInstance(type, flags, null, [384, Point.Empty, "B.stl"], null)!;
+        _ = form.Handle;
+        var style = new ThumbnailStyle();
+        using var source = File.OpenRead(path);
+        var initial = MeshRenderer.Render(source, ".stl", 384, style)!;
+        int[] initialSamples = Sample(initial);
+        type.GetMethod("ShowImage", flags)!.Invoke(form, [initial]);
+        type.GetMethod("EnableModel", flags)!.Invoke(form, [path, style]);
+
+        var model = type.GetField("model", flags)!.GetValue(form)!;
+        var worker = model.GetType().GetField("worker", flags)!;
+        var picture = type.GetField("picture", flags)!;
+        var handle = type.GetMethod("HandleModelMouse", flags)!;
+        var messageType = handle.GetParameters()[0].ParameterType;
+        var inputType = assembly.GetType("PixelThumbs.QuickPreviewInputHook", throwOnError: true)!;
+        Func<int, bool, Point, bool> ignoreKeyboard = (_, _, _) => false;
+        using var input = (IDisposable)Activator.CreateInstance(inputType, flags, null, [ignoreKeyboard, null, false, 0], null)!;
+        var startMouse = inputType.GetMethod("StartPreviewMouse", flags)!;
+        var callback = handle.CreateDelegate(startMouse.GetParameters()[0].ParameterType, form);
+        Assert((bool)startMouse.Invoke(input, [callback])!, "The preview mouse hook could not start.");
+        var onMouse = inputType.GetMethod("OnMouse", flags)!;
+        var center = form.PointToScreen(new Point(form.ClientSize.Width / 2, form.ClientSize.Height / 2));
+        var moved = center + new Size(75, 38);
+        bool Mouse(string message, Point point, int delta = 0)
+        {
+            nint data = Marshal.AllocHGlobal(32); // MSLLHOOKSTRUCT on x64
+            try
+            {
+                Marshal.WriteInt32(data, 0, point.X);
+                Marshal.WriteInt32(data, 4, point.Y);
+                Marshal.WriteInt32(data, 8, delta << 16);
+                nuint code = Convert.ToUInt32(Enum.Parse(messageType, message));
+                return (nint)onMouse.Invoke(input, [0, code, data])! == 1;
+            }
+            finally { Marshal.FreeHGlobal(data); }
+        }
+        Bitmap CurrentFrame() => (Bitmap)picture.GetValue(form)!;
+
+        Assert(!Mouse("Wheel", form.PointToScreen(new Point(-1, -1)), 120),
+            "The preview intercepted scrolling outside the model.");
+        Assert(Mouse("LeftDown", center) && Mouse("LeftUp", center) && worker.GetValue(model) is null,
+            "A click without camera movement started a worker.");
+
+        Assert(Mouse("LeftDown", center), "The model did not accept a drag.");
+        Mouse("Move", moved);
+        PumpUntil(() => CurrentFrame().Width == 192, "reduced-resolution drag frame");
+        Assert(Mouse("LeftUp", moved), "The model did not finish its drag.");
+        PumpUntil(() => CurrentFrame().Width == 384, "full-resolution final frame");
+        var rotated = CurrentFrame();
+        int[] rotatedSamples = Sample(rotated);
+        Assert(!initialSamples.SequenceEqual(rotatedSamples), "Dragging did not change the rendered model.");
+        int coverage = Coverage(rotatedSamples);
+        var session = worker.GetValue(model)!;
+
+        Assert(Mouse("Wheel", center, 120), "The model did not accept zoom.");
+        PumpUntil(() => CurrentFrame() != rotated, "zoomed-in frame");
+        var zoomed = CurrentFrame();
+        Assert(Coverage(Sample(zoomed)) > coverage * 1.1, "Zooming in did not increase model coverage.");
+        Mouse("Wheel", center, -120);
+        PumpUntil(() => CurrentFrame() != zoomed, "zoomed-out frame");
+        var final = CurrentFrame();
+        Assert(Math.Abs(Coverage(Sample(final)) - coverage) < coverage * 0.02,
+            "Zooming out did not restore the previous scale.");
+        Assert(ReferenceEquals(session, worker.GetValue(model)), "Mouse input opened a new worker for each frame.");
+
+        var renderProcess = (Process)session.GetType().GetField("process", flags)!.GetValue(session)!;
+        using var observer = Process.GetProcessById(renderProcess.Id);
+        PumpUntil(() => worker.GetValue(model) is null && observer.HasExited, "worker release at rest");
+        Assert(CurrentFrame() == final, "The preview kept rendering after input stopped.");
+
+        Mouse("Wheel", center, 120);
+        PumpUntil(() => CurrentFrame() != final, "next gesture after idle");
+        var resumed = worker.GetValue(model)!;
+        var resumedProcess = (Process)resumed.GetType().GetField("process", flags)!.GetValue(resumed)!;
+        using var resumedObserver = Process.GetProcessById(resumedProcess.Id);
+        inputType.GetMethod("StopPreviewMouse", flags)!.Invoke(input, null);
+        form.Dispose();
+        PumpUntil(() => resumedObserver.HasExited, "worker release on close");
+        Console.WriteLine("PASS mouse hook, drag, wheel zoom, final frame quality, and worker release.");
+
+        static int[] Sample(Bitmap image) => Enumerable.Range(0, 64 * 64)
+            .Select(i => image.GetPixel(i % 64 * 6, i / 64 * 6).ToArgb()).ToArray();
+
+        static int Coverage(int[] pixels) => pixels.Count(pixel => (pixel >>> 24) > 128);
+
+        static void PumpUntil(Func<bool> ready, string condition)
+        {
+            var elapsed = Stopwatch.StartNew();
+            while (!ready() && elapsed.ElapsedMilliseconds < 8000)
+            {
+                Application.DoEvents();
+                Thread.Sleep(8);
+            }
+            Assert(ready(), $"Timed out waiting for {condition}.");
+        }
     }
 
     private static void CheckSettingsPixels(Assembly assembly)
@@ -348,11 +453,13 @@ internal static class Program
             if (!mouse)
                 CheckSelectedFiles(app.Id, foreground, window, models, a, b);
             Cursor.Position = empty;
-            if (mouse)
-                ExpectNoPreview(app.Id, binding);
 
             Cursor.Position = mouse ? pointer : empty;
+            if (mouse)
+                MouseEvent(1, 1, 0, 0, 0); // Let the low-level hook observe actual mouse input.
             Thread.Sleep(500);
+            if (mouse)
+                Assert(Resolve(Cursor.Position) == Path.Combine(models, "B.stl"), "The cursor did not reach the mouse preview fixture.");
             double cold = CheckHold(app.Id, foreground, binding, expectedSize: 384, expectedName: "B.stl");
             double warm = CheckHold(app.Id, foreground, binding, expectedSize: 384, expectedName: "B.stl");
 
@@ -372,6 +479,12 @@ internal static class Program
                 CheckAddressBar(app.Id);
                 current.SetFocus();
                 Thread.Sleep(200);
+            }
+            else
+            {
+                // The unhandled side button may navigate back. Check it after all successful previews.
+                Cursor.Position = empty;
+                ExpectNoPreview(app.Id, binding);
             }
         }
         finally { StopApp(app); }
@@ -486,8 +599,17 @@ internal static class Program
             return item?.Current.BoundingRectangle.Height >= 80 ? item : null;
         }, "large icon");
         Select(icon);
-        pointer = HitPoint(icon);
-        Assert(Resolve(pointer) == Path.Combine(models, "B.stl"), "Icon view resolved a different file.");
+        Assert(icon.TryGetClickablePoint(out var clickable), "The large icon has no clickable point.");
+        pointer = new Point((int)clickable.X, (int)clickable.Y);
+        string? hovered = Resolve(pointer);
+        if (hovered != Path.Combine(models, "B.stl"))
+        {
+            var target = AutomationElement.FromPoint(clickable).Current;
+            throw new InvalidOperationException($"Icon view hit '{hovered ?? "<no file>"}' at {pointer}. " +
+                $"Expected item {icon.Current.AutomationId}, UI Automation hit {target.ControlType.ProgrammaticName} " +
+                $"{target.AutomationId}, Explorer view {QuickPreviewTarget.GetView(pointer)}, " +
+                $"focus {AutomationElement.FocusedElement.Current.ControlType.ProgrammaticName}.");
+        }
         Cursor.Position = pointer;
         Thread.Sleep(300);
         CheckHold(app, foreground, QuickPreviewKeys.Space, expectedSize: 384);
@@ -496,8 +618,13 @@ internal static class Program
         {
             string tabDirectory = Directory.CreateDirectory(Path.Combine(models, "Second tab")).FullName;
             File.Copy(Path.Combine(models, "B.stl"), Path.Combine(tabDirectory, "TabTarget.stl"));
+            var tabItems = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TabItem);
+            int originalTabs = window.FindAll(TreeScope.Descendants, tabItems).Count;
             Shortcut('T', 0x11);
-            Shortcut('L', 0x11);
+            WaitFor(() => window.FindAll(TreeScope.Descendants, tabItems).Count > originalTabs ? window : null,
+                "second Explorer tab");
+            Assert(FocusExplorer(foreground), "Explorer lost focus while opening the second tab.");
+            Shortcut('D', 0x12); // Alt+D focuses the address bar.
             WaitFor(() =>
             {
                 var focused = AutomationElement.FocusedElement;

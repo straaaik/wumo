@@ -7,3 +7,4 @@ vendor/f3d/
 .vs/
 *.suo
 *.user
+*_wpftmp.csproj

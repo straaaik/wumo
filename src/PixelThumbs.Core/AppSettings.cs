@@ -87,7 +87,7 @@ public static class SettingsStore
         }
     }
 
-    private static AppSettings Normalize(AppSettings settings)
+    internal static AppSettings Normalize(AppSettings settings)
     {
         var known = new Dictionary<string, FormatSettings>(StringComparer.OrdinalIgnoreCase);
         foreach (var (_, extension, _, _, _) in FormatCatalog.Entries)

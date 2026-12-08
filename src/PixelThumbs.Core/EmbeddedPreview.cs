@@ -322,22 +322,24 @@ public static partial class EmbeddedPreview
         StringBuilder payload = new();
         while (reader.ReadLine() is { } line)
         {
-            if (!line.TrimStart().StartsWith(';'))
+            ReadOnlySpan<char> comment = line.AsSpan().TrimStart();
+            if (comment.IsEmpty || comment[0] != ';')
             {
                 tag = null;
                 continue;
             }
-            string comment = line.TrimStart()[1..].Trim();
+            comment = comment[1..].Trim();
             if (comment.StartsWith("thumbnail begin ", StringComparison.OrdinalIgnoreCase) ||
+                comment.StartsWith("thumbnail_PNG begin ", StringComparison.OrdinalIgnoreCase) ||
                 comment.StartsWith("thumbnail_JPG begin ", StringComparison.OrdinalIgnoreCase))
             {
-                tag = comment[..comment.IndexOf(' ')];
+                tag = comment[..comment.IndexOf(' ')].ToString() + " end";
                 payload.Clear();
                 continue;
             }
             if (tag is null)
                 continue;
-            if (!comment.Equals(tag + " end", StringComparison.OrdinalIgnoreCase))
+            if (!comment.Equals(tag, StringComparison.OrdinalIgnoreCase))
             {
                 payload.Append(comment);
                 continue;

@@ -8,8 +8,14 @@ internal static class ShelfMotion
 {
     internal static bool Horizontal(ClipboardEdge edge) => edge is ClipboardEdge.Top or ClipboardEdge.Bottom;
 
-    internal static readonly ShelfLayout Layout = new(412, 575, 945, 320, 16, 234, 142);
+    internal static readonly ShelfLayout Layout = new(412, 575, 945, 320, 16, 234);
     internal const int CopyDuration = 650;
+    internal const double RestingTabDepth = 2;
+    internal const double RestingTabSpan = 250;
+    internal const double ActiveTabSpan = 60;
+    internal const double DefaultCopyTabDepth = 29;
+    private const double CopyFadeStart = .22;
+    private const double OpeningFoldEnd = .18;
 
     internal static int Duration(bool opening) => opening ? 360 : 235;
 
@@ -31,6 +37,19 @@ internal static class ShelfMotion
 
     internal static double OpenShoulder(double span) => Math.Min(40, span / 4);
 
+    internal static (double Position, double Velocity) SelectionSpring(double from, double velocity, double to, double seconds)
+    {
+        // The highlight rebounds by about six percent before settling.
+        const double decay = 20;
+        const double frequency = 22;
+        double displacement = from - to;
+        double slope = (velocity + decay * displacement) / frequency;
+        var (sin, cos) = Math.SinCos(frequency * seconds);
+        double envelope = Math.Exp(-decay * seconds);
+        double offset = displacement * cos + slope * sin;
+        return (to + envelope * offset, envelope * (frequency * (slope * cos - displacement * sin) - decay * offset));
+    }
+
     internal static double CopyAmplitude(double milliseconds, double from)
     {
         double pull = .32 * Phase(milliseconds, 0, 72);
@@ -39,7 +58,7 @@ internal static class ShelfMotion
         return (Lerp(from, 1, pull + release) + overshoot) * (1 - Phase(milliseconds, 450, CopyDuration));
     }
 
-    internal static double CopyOpacity(double amplitude) => Phase(amplitude, .22, .85);
+    internal static double CopyOpacity(double amplitude) => Phase(amplitude, CopyFadeStart, .85);
 
     internal static Vector TowardEdge(ClipboardEdge edge) => edge switch
     {
@@ -49,17 +68,21 @@ internal static class ShelfMotion
         _ => new(1, 0)
     };
 
-    internal static ShelfFrame Frame(double width, double height, ClipboardEdge edge, double progress, double copy = 0)
+    internal static ShelfFrame Frame(double width, double height, ClipboardEdge edge, double progress,
+        double copy = 0, double copyTabDepth = DefaultCopyTabDepth)
     {
         progress = Math.Clamp(progress, 0, 1);
         bool horizontal = Horizontal(edge);
         double depth = horizontal ? height : width;
         double span = horizontal ? width : height;
-        double tabDepth = Math.Min(12 + 17 * copy, depth);
-        double tabSpan = Math.Min(78 + 26 * copy, span);
-        // A narrow drop pulls out first. The rest of the panel follows and briefly widens past its resting sides.
+        // Fold the wide strip in before pulling the drop away from the screen edge.
+        double openingFold = Phase(progress, 0, OpeningFoldEnd);
+        double copyFold = Phase(copy, 0, CopyFadeStart);
+        double copyLift = Math.Max(0, (copy - CopyFadeStart) / (1 - CopyFadeStart));
+        double tabDepth = Math.Min(Lerp(RestingTabDepth, copyTabDepth, copyLift), depth);
+        double tabSpan = Math.Min(Lerp(ActiveTabSpan, RestingTabSpan, (1 - openingFold) * (1 - copyFold)), span);
         double pullDepth = Math.Min(64, (depth - tabDepth) * .22);
-        double pull = Phase(progress, 0, .34);
+        double pull = Phase(progress, OpeningFoldEnd, .34);
         double release = Phase(progress, .28, .68);
         double spanProgress = Phase(progress, .25, .75);
         double rebound = Pulse(progress, .71, .83, 1);
@@ -74,10 +97,11 @@ internal static class ShelfMotion
             ClipboardEdge.Left => new(0, start, shapeDepth, shapeSpan),
             _ => new(width - shapeDepth, start, shapeDepth, shapeSpan)
         };
-        double shoulder = Math.Min(Lerp(16 + 4 * copy, OpenShoulder(span), spanProgress), shapeSpan / 4);
+        double shoulder = Math.Min(Lerp(16 + 4 * copy, OpenShoulder(span), spanProgress),
+            Math.Min(shapeSpan / 4, shapeDepth));
         double shoulderDepth = Math.Min(Lerp(6 + 4 * copy, 44, release), shapeDepth / 2);
-        double drop = Pulse(progress, .03, .25, .56);
-        double copyDrop = .62 * Phase(copy, 0, .85) * (1 - Phase(progress, 0, .28));
+        double drop = Pulse(progress, OpeningFoldEnd, .25, .56);
+        double copyDrop = .62 * Phase(copy, CopyFadeStart, .85) * (1 - Phase(progress, 0, .28));
         double roundness = 1 - (1 - drop) * (1 - copyDrop);
         double sideInset = shoulder * (1 - .7 * roundness) - Math.Min(8, .2 * shoulder) * rebound;
         double maxLipWidth = shapeSpan / 2 - sideInset;
@@ -142,7 +166,7 @@ internal static class ShelfMotion
 }
 
 internal readonly record struct ShelfLayout(double SideWidth, double SideHeight, double HorizontalWidth,
-    double HorizontalHeight, double Padding, double CardWidth, double PreviewHeight);
+    double HorizontalHeight, double Padding, double CardWidth);
 internal readonly record struct ShelfContour(Rect Bounds, double Shoulder, double ShoulderDepth, double SideInset,
     double LipWidth, double LipDepth);
 internal readonly record struct ShelfFrame(ShelfContour Contour, double ToolbarOpacity, double BodyOpacity,

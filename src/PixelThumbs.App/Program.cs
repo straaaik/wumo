@@ -130,6 +130,7 @@ internal static class Program
             using var source = new Icon(resource, 32, 32);
             icon = (Icon)source.Clone();
             clipboardHistory = new HistoryWidget(dispatcher);
+            clipboardHistory.AnonymousShortcutPressed += ToggleAnonymousClipboard;
             menu = new TrayMenu(OpenSettings, ExitThread, clipboardHistory);
             tray = new NotifyIcon
             {
@@ -156,8 +157,13 @@ internal static class Program
             if (settings is null)
             {
                 settings = new SettingsForm();
+                settings.UpdateClipboardOptions(clipboardHistory.Options, clipboardHistory.ShortcutUnavailable);
                 settings.Saved += (_, _) => ApplySettings();
-                settings.ClipboardOptionsSaved += clipboardHistory.Configure;
+                settings.ClipboardOptionsSaved += options =>
+                {
+                    clipboardHistory.Configure(options);
+                    settings?.SetClipboardShortcutUnavailable(clipboardHistory.ShortcutUnavailable);
+                };
                 settings.ClipboardPreviewRequested += clipboardHistory.PreviewShelf;
                 settings.RestartRequested += RestartAsync;
                 settings.Closed += (_, _) => settings = null;
@@ -167,6 +173,22 @@ internal static class Program
             if (settings?.WindowState == System.Windows.WindowState.Minimized)
                 settings.WindowState = System.Windows.WindowState.Normal;
             settings?.Activate();
+        }
+
+        private void ToggleAnonymousClipboard()
+        {
+            if (closing || replacing || !clipboardHistory.Active || settings?.CapturingClipboardShortcut == true)
+                return;
+            var current = clipboardHistory.Options;
+            var next = current with { AnonymousEnabled = !current.AnonymousEnabled };
+            clipboardHistory.Configure(next);
+            settings?.UpdateClipboardOptions(next, clipboardHistory.ShortcutUnavailable);
+            try { SettingsStore.Save(SettingsStore.Load() with { ClipboardHistory = next }); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"Clipboard hotkey settings: {error.Message}");
+                settings?.ShowClipboardSaveError(error);
+            }
         }
 
         private async Task<string?> RestartAsync()

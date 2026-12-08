@@ -14,6 +14,25 @@
                 <ResourceDictionary Source="Ui/Icons.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="ModuleVisibility"/>
+            <Style x:Key="PageScroll" TargetType="ScrollViewer">
+                <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+                <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+                <Setter Property="Padding" Value="0,0,9,0"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ScrollViewer">
+                            <Grid>
+                                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}"
+                                                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                                <ScrollBar x:Name="PART_VerticalScrollBar" Orientation="Vertical" HorizontalAlignment="Right"
+                                           Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                                           Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                                           Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
             <Style x:Key="CommandGlyph" TargetType="Path" BasedOn="{StaticResource Glyph}">
                 <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
             </Style>
@@ -103,50 +122,54 @@
                 </Border>
 
                 <Grid Grid.Row="1" Background="{StaticResource WorkbenchMargin}">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="208"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <Border Grid.Column="1" Grid.RowSpan="2" Margin="4,8,10,8" Background="{StaticResource Canvas}"
+                    <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Border x:Name="PageFrame" Grid.Row="1" Grid.Column="1" Grid.RowSpan="2" Margin="10" Background="{StaticResource Canvas}"
                             BorderBrush="{StaticResource Frame}" BorderThickness="1" CornerRadius="{StaticResource Radius}"
                             IsHitTestVisible="False"/>
-                    <Border x:Name="ApplicationSidebar" Style="{StaticResource Card}" Margin="18,16,0,0" Padding="9,10" VerticalAlignment="Top">
-                        <StackPanel>
-                            <TextBlock Text="ВИДЖЕТЫ" Style="{StaticResource Section}" Margin="3,0,0,7"/>
-                            <ui:WidgetSwitch x:Name="ThumbnailsWidgetSwitch" Style="{StaticResource WidgetSwitch}"
-                                             AutomationProperties.Name="Включить 3D Thumbnails"
-                                             Checked="ThumbnailsWidget_Changed" Unchecked="ThumbnailsWidget_Changed">
-                                <RadioButton x:Name="PixelThumbsChoice" GroupName="Widgets" IsChecked="True"
-                                             Style="{StaticResource AppChoice}" Content="3D Thumbnails"
-                                             AutomationProperties.Name="3D Thumbnails" ToolTip="Открыть настройки 3D Thumbnails"/>
-                            </ui:WidgetSwitch>
-                            <ui:WidgetSwitch x:Name="ClipboardSwitch" Margin="0,4,0,0" Style="{StaticResource WidgetSwitch}"
-                                             AutomationProperties.Name="Включить историю буфера обмена"
-                                             Checked="ClipboardWidget_Changed" Unchecked="ClipboardWidget_Changed">
-                                <RadioButton x:Name="ClipboardChoice" GroupName="Widgets" Style="{StaticResource AppChoice}"
-                                             Content="История буфера&#x0a;обмена" AutomationProperties.Name="История буфера обмена"
-                                             ToolTip="Открыть настройки истории буфера обмена"/>
-                            </ui:WidgetSwitch>
-                        </StackPanel>
+                    <Border x:Name="ApplicationSidebar" Grid.Row="1" Style="{StaticResource Card}" Margin="10,10,0,0" Padding="9,8" VerticalAlignment="Top">
+                        <DockPanel>
+                            <TextBlock x:Name="WidgetsHeading" DockPanel.Dock="Top" Text="ВИДЖЕТЫ" Style="{StaticResource Section}"
+                                       Margin="3,0,0,4" VerticalAlignment="Center"/>
+                            <UniformGrid x:Name="WidgetNavigation" Columns="1">
+                                <ui:WidgetSwitch x:Name="ThumbnailsWidgetSwitch" Style="{StaticResource WidgetSwitch}"
+                                                 AutomationProperties.Name="Включить 3D Thumbnails"
+                                                 Checked="ThumbnailsWidget_Changed" Unchecked="ThumbnailsWidget_Changed">
+                                    <RadioButton x:Name="PixelThumbsChoice" GroupName="Widgets" IsChecked="True"
+                                                 Style="{StaticResource AppChoice}" Content="3D Thumbnails"
+                                                 AutomationProperties.Name="3D Thumbnails" ToolTip="Открыть настройки 3D Thumbnails"/>
+                                </ui:WidgetSwitch>
+                                <ui:WidgetSwitch x:Name="ClipboardSwitch" Margin="0,2,0,0" Style="{StaticResource WidgetSwitch}"
+                                                 AutomationProperties.Name="Включить историю буфера обмена"
+                                                 Checked="ClipboardWidget_Changed" Unchecked="ClipboardWidget_Changed">
+                                    <RadioButton x:Name="ClipboardChoice" GroupName="Widgets" Style="{StaticResource AppChoice}"
+                                                 Content="История буфера обмена" AutomationProperties.Name="История буфера обмена"
+                                                 ToolTip="Открыть настройки истории буфера обмена"/>
+                                </ui:WidgetSwitch>
+                            </UniformGrid>
+                        </DockPanel>
                     </Border>
-                    <Grid x:Name="PixelThumbsModule" Grid.Column="1" Margin="12,16,18,0"
+                    <Grid x:Name="PixelThumbsModule" Grid.Row="1" Grid.Column="1" Margin="20,20,20,0"
                           Visibility="{Binding IsChecked, ElementName=PixelThumbsChoice, Converter={StaticResource ModuleVisibility}}">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
                         <Border x:Name="ModuleNavigation" Style="{StaticResource Card}" Padding="8,7" Margin="0,0,0,12">
-                            <Grid>
+                            <StackPanel Orientation="Horizontal">
                                 <Button x:Name="ThumbnailsTab" Style="{StaticResource Command}" Content="Миниатюры" Tag="Active" Width="118"
-                                        HorizontalAlignment="Left" Click="Thumbnails_Click"/>
-                                <Button x:Name="SettingsTab" Style="{StaticResource SettingsGear}" HorizontalAlignment="Right"
-                                        AutomationProperties.Name="Настройки 3D Thumbnails" ToolTip="Настройки 3D Thumbnails" Click="Settings_Click"/>
-                            </Grid>
+                                        Click="Thumbnails_Click" Margin="0,0,6,0"/>
+                                <Button x:Name="SettingsTab" Style="{StaticResource Command}" Content="Быстрый просмотр" Width="170"
+                                        AutomationProperties.Name="Настройки 3D Thumbnails" Click="Settings_Click"/>
+                            </StackPanel>
                         </Border>
                         <Grid x:Name="WorkspaceArea" Grid.Row="1" Margin="0,0,0,12">
-                            <ScrollViewer x:Name="WorkspaceScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+                            <ScrollViewer x:Name="WorkspaceScroll" Style="{StaticResource PageScroll}" Margin="0,0,-9,0"
+                                          PreviewMouseWheel="Workspace_MouseWheel">
                                 <Grid x:Name="WorkspaceContent">
                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                     <UniformGrid x:Name="Summary" Columns="2" Margin="0,0,0,12">
-                                        <Border Style="{StaticResource Card}" Padding="13,9" Margin="0,0,5,0">
+                                        <Border Style="{StaticResource Card}" Padding="13,9" Margin="0,0,6,0">
                                             <DockPanel>
                                                 <Border DockPanel.Dock="Right" CornerRadius="4" Background="{StaticResource Hairline}" BorderBrush="{StaticResource Line}"
                                                         BorderThickness="1" Width="26" Height="26" VerticalAlignment="Top">
@@ -155,12 +178,12 @@
                                                     </Canvas></Viewbox>
                                                 </Border>
                                                 <StackPanel>
-                                                    <TextBlock Text="ДОСТУПНО ФОРМАТОВ" Style="{StaticResource Section}"/>
+                                            <TextBlock Text="ДОСТУПНО ФОРМАТОВ" Style="{StaticResource Section}" TextWrapping="Wrap"/>
                                                     <TextBlock x:Name="TotalCount" Style="{StaticResource Mono}" FontSize="23" LineHeight="30" FontWeight="Bold"/>
                                                 </StackPanel>
                                             </DockPanel>
                                         </Border>
-                                        <Border Style="{StaticResource Card}" Padding="13,9" Margin="5,0,0,0">
+                                        <Border Style="{StaticResource Card}" Padding="13,9" Margin="6,0,0,0">
                                             <DockPanel>
                                                 <Border DockPanel.Dock="Right" CornerRadius="4" Background="#0C211A" BorderBrush="#164535"
                                                         BorderThickness="1" Width="26" Height="26" VerticalAlignment="Top">
@@ -178,9 +201,12 @@
                                     </UniformGrid>
 
                                     <Grid x:Name="Workbench" Grid.Row="1">
-                                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/>
+                                            <ColumnDefinition Width="12"/><ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                                        <Border x:Name="FormatCard" Style="{StaticResource Card}" Padding="12" MinHeight="444">
+                                        <Border x:Name="FormatCard" Style="{StaticResource Card}" Padding="12">
                                             <Grid>
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
@@ -200,23 +226,24 @@
                                                         <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                                                         <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"/>
                                                         <Grid Margin="8,0,7,0" VerticalAlignment="Center">
-                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="25"/><ColumnDefinition Width="74"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                            <Grid.ColumnDefinitions><ColumnDefinition Width="25"/><ColumnDefinition Width="62"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                                             <TextBlock Grid.Column="1" Text="ФОРМАТ" Style="{StaticResource Section}"/>
                                                             <TextBlock Grid.Column="2" Text="НАЗВАНИЕ" Style="{StaticResource Section}"/>
                                                         </Grid>
                                                         <ListBox x:Name="FormatList" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0"
                                                                  AutomationProperties.Name="Расширения файлов" SelectionChanged="Format_Changed"
                                                                  ItemContainerStyle="{StaticResource Row}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                                                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True">
+                                                                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True"
+                                                                 VirtualizingPanel.ScrollUnit="Pixel">
                                                             <ListBox.ItemTemplate>
                                                                 <DataTemplate>
                                                                     <Grid MinHeight="26" ToolTip="{Binding Detail}">
-                                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="25"/><ColumnDefinition Width="74"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="25"/><ColumnDefinition Width="62"/><ColumnDefinition/></Grid.ColumnDefinitions>
                                                                         <CheckBox Style="{StaticResource Check}" VerticalAlignment="Center" IsChecked="{Binding Enabled,Mode=TwoWay}"
                                                                                   AutomationProperties.Name="{Binding Extension}" HorizontalAlignment="Left"/>
                                                                         <TextBlock Grid.Column="1" Text="{Binding Extension}" Style="{StaticResource Mono}" VerticalAlignment="Center"
                                                                                    FontWeight="Bold" Foreground="{StaticResource Sand}"/>
-                                                                        <TextBlock Grid.Column="2" Text="{Binding Label}" FontSize="12" Foreground="{StaticResource Secondary}"
+                                                                        <TextBlock Grid.Column="2" Text="{Binding Label}" ToolTip="{Binding Label}" FontSize="12" Foreground="{StaticResource Secondary}"
                                                                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                                                     </Grid>
                                                                 </DataTemplate>
@@ -231,9 +258,9 @@
                                             </Grid>
                                         </Border>
 
-                                        <Border x:Name="StyleCard" Style="{StaticResource Card}" Padding="13" MinHeight="444">
-                                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                                <StackPanel Margin="0,0,5,0">
+                                        <Border x:Name="StyleCard" Style="{StaticResource Card}" Padding="12">
+                                            <ScrollViewer x:Name="StyleScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                <StackPanel>
                                                     <TextBlock x:Name="EditorTitle" Style="{StaticResource Title}"/>
                                                     <TextBlock x:Name="EditorDetail" Style="{StaticResource Hint}" Margin="0,3,0,9"/>
                                                     <StackPanel x:Name="FormatOptions">
@@ -272,7 +299,7 @@
                                                                   ToolTip="Использует цвета геометрии, если они есть в файле."/>
                                                         <CheckBox x:Name="PreferEmbedded" Content="Сначала готовая картинка" Style="{StaticResource Check}" Click="StyleOptions_Click"
                                                                   ToolTip="Ракурс и цвет модели применяются, если миниатюра строится из геометрии."/>
-                                                        <Border Style="{StaticResource Rule}"/>
+                                                        <Border Style="{StaticResource Rule}" Margin="0,8"/>
                                                         <TextBlock Text="РАКУРС И СВЕТ" Style="{StaticResource Section}" Margin="0,0,0,5"/>
                                                         <Grid>
                                                             <Grid.ColumnDefinitions><ColumnDefinition Width="91"/><ColumnDefinition Width="*"/><ColumnDefinition Width="43"/></Grid.ColumnDefinitions>
@@ -295,7 +322,7 @@
                                                             <TextBlock x:Name="MarginValue" Grid.Column="2" Grid.Row="3" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                                         </Grid>
                                                         <Button x:Name="ResetView" Style="{StaticResource Command}" Content="Сбросить параметры вида" Click="ResetView_Click" Margin="0,7,0,0"/>
-                                                        <Border Style="{StaticResource Rule}"/>
+                                                        <Border Style="{StaticResource Rule}" Margin="0,8"/>
                                                         <TextBlock Text="ГОТОВЫЕ СТИЛИ" Style="{StaticResource Section}" Margin="0,0,0,6"/>
                                                         <ItemsControl x:Name="StylePresets">
                                                             <ItemsControl.ItemsPanel>
@@ -318,7 +345,7 @@
                                             </ScrollViewer>
                                         </Border>
 
-                                        <Border x:Name="PreviewCard" Style="{StaticResource Card}" Padding="12" MinHeight="404">
+                                        <Border x:Name="PreviewCard" Style="{StaticResource Card}" Padding="12">
                                             <Grid>
                                                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                                 <DockPanel Margin="0,0,0,9">
@@ -327,7 +354,7 @@
                                                     <TextBlock Text="Предпросмотр" Style="{StaticResource Title}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                                 </DockPanel>
                                                 <Border Grid.Row="1" Style="{StaticResource Card}" Background="{StaticResource PaperChecker}"
-                                                        BorderBrush="{StaticResource Sand}" ClipToBounds="True" MinHeight="233">
+                                                        BorderBrush="{StaticResource Sand}" ClipToBounds="True" MinHeight="208">
                                                     <Image x:Name="PreviewImage" Stretch="Uniform" StretchDirection="DownOnly" Margin="10"
                                                            RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Изображение миниатюры"/>
                                                 </Border>
@@ -372,8 +399,8 @@
                                 </Grid>
                             </ScrollViewer>
 
-                            <ScrollViewer x:Name="WidgetSettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
-                                <Border x:Name="QuickCard" Style="{StaticResource Card}" Padding="15" MaxWidth="650" HorizontalAlignment="Left" VerticalAlignment="Top">
+                            <ScrollViewer x:Name="WidgetSettingsScroll" Style="{StaticResource PageScroll}" Margin="0,0,-9,0" Visibility="Collapsed">
+                                <Border x:Name="QuickCard" Style="{StaticResource Card}" Padding="14" VerticalAlignment="Top">
                                     <StackPanel>
                                         <TextBlock Text="Быстрый просмотр" Style="{StaticResource Title}"/>
                                         <TextBlock Text="Пробел показывает выделенную модель. Для другой кнопки наведите курсор на модель." TextWrapping="Wrap" Style="{StaticResource Hint}" Margin="0,4,0,9"/>
@@ -395,7 +422,15 @@
                                             <ui:CockpitComboBox x:Name="QuickPreviewSize" Grid.Row="1" Grid.Column="1" Width="142" HorizontalAlignment="Left" Style="{StaticResource Dropdown}"
                                                       SelectionChanged="QuickPreviewSize_Changed" AutomationProperties.Name="Размер окна быстрого просмотра"/>
                                         </Grid>
-                                        <TextBlock x:Name="CapturePrompt" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                                        <TextBlock x:Name="CapturePrompt" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                                    <Style.Triggers>
+                                                        <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </Border>
                             </ScrollViewer>
@@ -405,84 +440,140 @@
                             <TextBlock Text="Виджет выключен" Style="{StaticResource Title}"/>
                         </Border>
                     </Grid>
-                    <ScrollViewer x:Name="ClipboardPage" Grid.Column="1" Margin="12,16,18,12" VerticalScrollBarVisibility="Auto"
+                    <ScrollViewer x:Name="ClipboardPage" Grid.Row="1" Grid.Column="1" Margin="20,20,11,12" Style="{StaticResource PageScroll}"
                                   Visibility="{Binding IsChecked, ElementName=ClipboardChoice, Converter={StaticResource ModuleVisibility}}">
-                        <StackPanel MaxWidth="620" HorizontalAlignment="Left">
-                            <TextBlock Text="История буфера обмена" Style="{StaticResource Title}" Margin="0,0,0,10"/>
-                            <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,8">
-                                <StackPanel>
-                                    <TextBlock Text="Типы данных" Style="{StaticResource Section}" Margin="0,0,0,9"/>
-                                    <CheckBox x:Name="ClipboardText" Content="Текст" Style="{StaticResource Check}" Click="ClipboardOptions_Click" Margin="0,0,0,6"/>
-                                    <CheckBox x:Name="ClipboardImages" Content="Изображения" Style="{StaticResource Check}" Click="ClipboardOptions_Click" Margin="0,0,0,6"/>
-                                    <CheckBox x:Name="ClipboardFiles" Content="Файлы и папки" Style="{StaticResource Check}" Click="ClipboardOptions_Click" Margin="0,0,0,6"/>
-                                    <CheckBox x:Name="ClipboardOther" Content="Прочее" Style="{StaticResource Check}" Click="ClipboardOptions_Click"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,8">
-                                <StackPanel>
-                                    <TextBlock Text="Положение панели" Style="{StaticResource Section}" Margin="0,0,0,9"/>
-                                    <ui:CockpitComboBox x:Name="ClipboardDockEdge" Style="{StaticResource Dropdown}" HorizontalAlignment="Left"
-                                              MinWidth="190" Margin="0,0,0,7" AutomationProperties.Name="Край экрана"
-                                              SelectionChanged="ClipboardMode_Changed">
-                                        <ComboBoxItem Content="Справа"/>
-                                        <ComboBoxItem Content="Слева"/>
-                                        <ComboBoxItem Content="Сверху"/>
-                                        <ComboBoxItem Content="Снизу"/>
-                                    </ui:CockpitComboBox>
-                                    <ui:CockpitComboBox x:Name="ClipboardMonitor" Style="{StaticResource Dropdown}" HorizontalAlignment="Left"
-                                              MinWidth="190" DisplayMemberPath="Label" SelectedValuePath="Device"
-                                              AutomationProperties.Name="Монитор" SelectionChanged="ClipboardMode_Changed" Margin="0,0,0,8"/>
-                                    <Button x:Name="ClipboardPreview" Style="{StaticResource Command}" HorizontalAlignment="Left"
-                                            AutomationProperties.Name="Показать панель"
-                                            IsEnabled="{Binding IsChecked, ElementName=ClipboardSwitch}" Click="ClipboardPreview_Click">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24">
-                                                <Path Data="{StaticResource PanelIcon}" Style="{StaticResource CommandGlyph}"/>
-                                            </Canvas></Viewbox>
-                                            <TextBlock Text="Показать панель"/>
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}" Padding="14">
-                                <StackPanel>
-                                    <TextBlock Text="Хранение истории" Style="{StaticResource Section}" Margin="0,0,0,9"/>
-                                    <CheckBox x:Name="ClipboardPersist" Content="Сохранять между запусками" Style="{StaticResource Check}"
-                                              Click="ClipboardOptions_Click" Margin="0,0,0,9"/>
-                                    <TextBlock Text="Автоудаление записей" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
-                                    <ui:CockpitComboBox x:Name="ClipboardExpire" Style="{StaticResource Dropdown}" HorizontalAlignment="Left"
-                                              MinWidth="190" AutomationProperties.Name="Автоудаление записей"
-                                              SelectionChanged="ClipboardMode_Changed">
-                                        <ComboBoxItem Content="Выключено"/>
-                                        <ComboBoxItem Content="Через час"/>
-                                        <ComboBoxItem Content="Через 6 часов"/>
-                                        <ComboBoxItem Content="Через сутки"/>
-                                        <ComboBoxItem Content="Через 7 дней"/>
-                                    </ui:CockpitComboBox>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
-                    <ScrollViewer x:Name="WumoSettingsPage" Grid.Column="1" Margin="12,16,18,12" Visibility="Collapsed"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel MaxWidth="650" HorizontalAlignment="Left">
-                            <TextBlock Text="Настройки Wumo" Style="{StaticResource Title}" Margin="0,0,0,12"/>
-                            <Border Style="{StaticResource Card}" Padding="15">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="24" Height="24">
-                                            <Path Data="{StaticResource PowerIcon}" Style="{StaticResource Glyph}"/>
-                                        </Canvas></Viewbox>
-                                        <TextBlock Text="Автозапуск" Style="{StaticResource Title}"/>
+                        <StackPanel>
+                            <TextBlock Text="История буфера обмена" Style="{StaticResource Title}" Margin="0,0,0,12"/>
+                            <Grid x:Name="ClipboardOptionsGrid">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/>
+                                    <ColumnDefinition Width="12"/><ColumnDefinition/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Border x:Name="ClipboardTypesCard" Style="{StaticResource Card}" Padding="14">
+                                    <StackPanel>
+                                        <TextBlock Text="Типы данных" Style="{StaticResource Section}" Margin="0,0,0,9"/>
+                                        <CheckBox x:Name="ClipboardText" Content="Текст" Style="{StaticResource Check}" Click="ClipboardOptions_Click" Margin="0,0,0,6"/>
+                                        <CheckBox x:Name="ClipboardImages" Content="Изображения" Style="{StaticResource Check}" Click="ClipboardOptions_Click" Margin="0,0,0,6"/>
+                                        <CheckBox x:Name="ClipboardFiles" Content="Файлы и папки" Style="{StaticResource Check}" Click="ClipboardOptions_Click" Margin="0,0,0,6"/>
+                                        <CheckBox x:Name="ClipboardOther" Content="Прочее" Style="{StaticResource Check}" Click="ClipboardOptions_Click"/>
                                     </StackPanel>
-                                    <TextBlock Text="Wumo открывается в трее при входе в Windows." TextWrapping="Wrap"
-                                               Style="{StaticResource Hint}" Margin="0,4,0,8"/>
-                                    <CheckBox x:Name="AutoStart" Content="Запускать с Windows" Style="{StaticResource Check}" Click="AutoStart_Click"/>
+                                </Border>
+                                <Border x:Name="ClipboardPlacementCard" Style="{StaticResource Card}" Padding="14">
+                                    <StackPanel>
+                                        <TextBlock Text="Панель истории" Style="{StaticResource Section}" Margin="0,0,0,9"/>
+                                        <ui:CockpitComboBox x:Name="ClipboardDockEdge" Style="{StaticResource Dropdown}"
+                                                  Margin="0,0,0,7" AutomationProperties.Name="Край экрана"
+                                                  SelectionChanged="ClipboardMode_Changed">
+                                            <ComboBoxItem Content="Справа"/>
+                                            <ComboBoxItem Content="Слева"/>
+                                            <ComboBoxItem Content="Сверху"/>
+                                            <ComboBoxItem Content="Снизу"/>
+                                        </ui:CockpitComboBox>
+                                        <ui:CockpitComboBox x:Name="ClipboardMonitor" Style="{StaticResource Dropdown}"
+                                                  DisplayMemberPath="Label" SelectedValuePath="Device"
+                                                  AutomationProperties.Name="Монитор" SelectionChanged="ClipboardMode_Changed" Margin="0,0,0,8"/>
+                                        <TextBlock Text="Подтверждение копирования" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ui:CockpitComboBox x:Name="ClipboardFeedback" Style="{StaticResource Dropdown}"
+                                                  AutomationProperties.Name="Подтверждение копирования"
+                                                  SelectionChanged="ClipboardMode_Changed" Margin="0,0,0,8">
+                                            <ComboBoxItem x:Name="ClipboardFeedbackAnimation" Content="Анимация с маскотом"/>
+                                            <ComboBoxItem Content="Галочка"/>
+                                        </ui:CockpitComboBox>
+                                        <TextBlock Text="Размер маскота" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ui:CockpitComboBox x:Name="ClipboardMascotSize" Style="{StaticResource Dropdown}"
+                                                  AutomationProperties.Name="Размер маскота"
+                                                  IsEnabled="{Binding IsSelected, ElementName=ClipboardFeedbackAnimation}"
+                                                  SelectionChanged="ClipboardMode_Changed" Margin="0,0,0,8">
+                                            <ComboBoxItem Content="Компактный"/>
+                                            <ComboBoxItem Content="Крупный"/>
+                                            <ComboBoxItem Content="Очень крупный"/>
+                                        </ui:CockpitComboBox>
+                                        <Button x:Name="ClipboardPreview" Style="{StaticResource Command}" HorizontalAlignment="Left"
+                                                AutomationProperties.Name="Показать панель"
+                                                IsEnabled="{Binding IsChecked, ElementName=ClipboardSwitch}" Click="ClipboardPreview_Click">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24">
+                                                    <Path Data="{StaticResource PanelIcon}" Style="{StaticResource CommandGlyph}"/>
+                                                </Canvas></Viewbox>
+                                                <TextBlock Text="Показать панель"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="ClipboardStorageCard" Style="{StaticResource Card}" Padding="14">
+                                    <StackPanel>
+                                        <TextBlock Text="Хранение истории" Style="{StaticResource Section}" Margin="0,0,0,9"/>
+                                        <CheckBox x:Name="ClipboardPersist" Content="Сохранять между запусками" Style="{StaticResource Check}"
+                                                  Click="ClipboardOptions_Click" Margin="0,0,0,9"/>
+                                        <TextBlock Text="Автоудаление записей" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                        <ui:CockpitComboBox x:Name="ClipboardExpire" Style="{StaticResource Dropdown}"
+                                                  AutomationProperties.Name="Автоудаление записей"
+                                                  SelectionChanged="ClipboardMode_Changed">
+                                            <ComboBoxItem Content="Выключено"/>
+                                            <ComboBoxItem Content="Через час"/>
+                                            <ComboBoxItem Content="Через 6 часов"/>
+                                            <ComboBoxItem Content="Через сутки"/>
+                                            <ComboBoxItem Content="Через 7 дней"/>
+                                        </ui:CockpitComboBox>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                            <Border Style="{StaticResource Card}" Padding="14" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <CheckBox x:Name="ClipboardAnonymous" Content="Анонимный режим" Style="{StaticResource Check}"
+                                              Click="ClipboardOptions_Click" Margin="0,0,0,9"/>
+                                    <TextBlock Text="Не сохранять в этом режиме" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                    <WrapPanel Margin="0,0,0,5" AutomationProperties.Name="Не сохранять в анонимном режиме">
+                                        <CheckBox x:Name="ClipboardAnonymousText" Content="Текст" Style="{StaticResource Check}"
+                                                  Click="ClipboardOptions_Click" Margin="0,0,16,5"/>
+                                        <CheckBox x:Name="ClipboardAnonymousLinks" Content="Ссылки" Style="{StaticResource Check}"
+                                                  Click="ClipboardOptions_Click" Margin="0,0,16,5"/>
+                                        <CheckBox x:Name="ClipboardAnonymousImages" Content="Изображения" Style="{StaticResource Check}"
+                                                  Click="ClipboardOptions_Click" Margin="0,0,16,5"/>
+                                        <CheckBox x:Name="ClipboardAnonymousFiles" Content="Файлы и папки" Style="{StaticResource Check}"
+                                                  Click="ClipboardOptions_Click" Margin="0,0,16,5"/>
+                                        <CheckBox x:Name="ClipboardAnonymousOther" Content="Прочее" Style="{StaticResource Check}"
+                                                  Click="ClipboardOptions_Click" Margin="0,0,0,5"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="Горячая клавиша режима" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+                                    <WrapPanel>
+                                        <Button x:Name="ClipboardAnonymousShortcutButton" Content="Назначить" Style="{StaticResource Command}"
+                                                AutomationProperties.Name="Назначить горячую клавишу анонимного режима"
+                                                Click="ChangeClipboardShortcut_Click"/>
+                                        <Button x:Name="ClearClipboardShortcut" Content="Сбросить" Style="{StaticResource Command}"
+                                                Margin="6,0,0,0" Click="ClearClipboardShortcut_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="ClipboardShortcutStatus" Style="{StaticResource Hint}" TextWrapping="Wrap"
+                                               Visibility="Collapsed" Margin="0,6,0,0"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
-                    <Border Grid.Row="1" Grid.Column="1" Margin="12,0,18,16" Style="{StaticResource Card}" Background="{StaticResource Bar}" Padding="12,7">
+                    <ScrollViewer x:Name="WumoSettingsPage" Grid.Row="1" Grid.Column="1" Margin="20,20,11,12"
+                                  Style="{StaticResource PageScroll}" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Text="Настройки Wumo" Style="{StaticResource Title}" Margin="0,0,0,12"/>
+                            <Border Style="{StaticResource Card}" Padding="14">
+                                <DockPanel>
+                                    <CheckBox x:Name="AutoStart" DockPanel.Dock="Right" Content="Запускать с Windows"
+                                              Style="{StaticResource Check}" Click="AutoStart_Click" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="24" Height="24">
+                                                <Path Data="{StaticResource PowerIcon}" Style="{StaticResource Glyph}"/>
+                                            </Canvas></Viewbox>
+                                            <TextBlock Text="Автозапуск" Style="{StaticResource Title}"/>
+                                        </StackPanel>
+                                        <TextBlock Text="Wumo открывается в трее при входе в Windows." TextWrapping="Wrap"
+                                                   Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="2" Grid.Column="1" Margin="20,0,20,20" Style="{StaticResource Card}" Background="{StaticResource Bar}"
+                            Padding="12,7" MinHeight="44">
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <DockPanel VerticalAlignment="Center" Margin="0,0,12,0">

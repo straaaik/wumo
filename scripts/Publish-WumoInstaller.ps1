@@ -21,15 +21,26 @@ $CompilerPath = (Resolve-Path -LiteralPath $CompilerPath).Path
 if (-not $DesktopRuntimePath) {
     New-Item -ItemType Directory -Path $toolsDirectory -Force | Out-Null
     $DesktopRuntimePath = Join-Path $toolsDirectory $runtimeName
-    if (-not (Test-Path -LiteralPath $DesktopRuntimePath -PathType Leaf)) {
-        Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -OutFile $DesktopRuntimePath -Uri (
-            "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.15/$runtimeName")
+    if (-not (Test-Path -LiteralPath $DesktopRuntimePath -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $DesktopRuntimePath -Algorithm SHA512).Hash -ne $runtimeHash) {
+        $download = Join-Path $toolsDirectory ([Guid]::NewGuid().ToString('N') + '.download')
+        try {
+            Invoke-WebRequest -UseBasicParsing -TimeoutSec 300 -OutFile $download -Uri (
+                "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.15/$runtimeName")
+            if ((Get-FileHash -LiteralPath $download -Algorithm SHA512).Hash -ne $runtimeHash) {
+                throw 'The downloaded .NET Desktop Runtime SHA-512 does not match the official Microsoft release.'
+            }
+            Move-Item -LiteralPath $download -Destination $DesktopRuntimePath -Force
+        }
+        finally {
+            if (Test-Path -LiteralPath $download) { Remove-Item -LiteralPath $download }
+        }
     }
 }
-$DesktopRuntimePath = (Resolve-Path -LiteralPath $DesktopRuntimePath).Path
-if ((Get-FileHash -LiteralPath $DesktopRuntimePath -Algorithm SHA512).Hash -ne $runtimeHash) {
+elseif ((Get-FileHash -LiteralPath $DesktopRuntimePath -Algorithm SHA512).Hash -ne $runtimeHash) {
     throw 'The .NET Desktop Runtime SHA-512 does not match the official Microsoft release.'
 }
+$DesktopRuntimePath = (Resolve-Path -LiteralPath $DesktopRuntimePath).Path
 
 $builds = (New-Item -ItemType Directory -Path (Join-Path $root 'artifacts/installer-build') -Force).FullName
 $package = Join-Path $builds ([Guid]::NewGuid().ToString('N'))

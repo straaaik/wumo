@@ -20,6 +20,7 @@
             </ItemsPanelTemplate>
             <Geometry x:Key="SearchGlyph">M 12,7 A 5,5 0 1 1 2,7 A 5,5 0 1 1 12,7 M 10.5,10.5 L 14,14</Geometry>
             <Geometry x:Key="EmptyGlyph">M 8,1 L 14,4 V 11 L 8,15 L 2,11 V 4 Z M 2,4 L 8,8 L 14,4 M 8,8 V 15</Geometry>
+            <SolidColorBrush x:Key="AnonymousStrip" Color="#82464A"/>
             <Style x:Key="ShelfGlyph" TargetType="Path">
                 <Setter Property="Stretch" Value="Uniform"/>
                 <Setter Property="StrokeThickness" Value="1.5"/>
@@ -27,23 +28,28 @@
                 <Setter Property="StrokeEndLineCap" Value="Round"/>
                 <Setter Property="StrokeLineJoin" Value="Round"/>
             </Style>
-            <Style x:Key="CopiedBadge" TargetType="ContentControl">
-                <Setter Property="Width" Value="18"/>
-                <Setter Property="Height" Value="18"/>
+            <DrawingImage x:Key="CopiedCheckmark">
+                <DrawingImage.Drawing>
+                    <DrawingGroup>
+                        <GeometryDrawing Brush="{StaticResource Cyan}">
+                            <GeometryDrawing.Geometry>
+                                <RectangleGeometry Rect="0,0,18,18" RadiusX="4" RadiusY="4"/>
+                            </GeometryDrawing.Geometry>
+                        </GeometryDrawing>
+                        <GeometryDrawing Geometry="M 4.5,9.3 L 7.6,12.4 L 13.5,5.9">
+                            <GeometryDrawing.Pen>
+                                <Pen Brush="{StaticResource Canvas}" Thickness="2"
+                                     StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/>
+                            </GeometryDrawing.Pen>
+                        </GeometryDrawing>
+                    </DrawingGroup>
+                </DrawingImage.Drawing>
+            </DrawingImage>
+            <Style x:Key="CopyConfirmation" TargetType="Image">
                 <Setter Property="Opacity" Value="0"/>
                 <Setter Property="Focusable" Value="False"/>
                 <Setter Property="IsHitTestVisible" Value="False"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ContentControl">
-                            <Border Background="{StaticResource Cyan}" CornerRadius="{StaticResource Radius}">
-                                <Path Width="11" Height="9" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                      Style="{StaticResource ShelfGlyph}" Stroke="{StaticResource Canvas}" StrokeThickness="2"
-                                      Data="M 1,4.7 L 4.1,7.8 L 10,1.3"/>
-                            </Border>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
+                <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
             </Style>
             <Style x:Key="ShelfAction" TargetType="Button">
                 <Setter Property="Width" Value="27"/>
@@ -85,32 +91,28 @@
     </Window.Resources>
     <Grid x:Name="MorphRoot" Background="{StaticResource Canvas}">
         <Grid.Clip><StreamGeometry/></Grid.Clip>
+        <Border x:Name="AnonymousTab" Background="{StaticResource AnonymousStrip}" Opacity="0" IsHitTestVisible="False"/>
         <Path Data="{Binding ElementName=MorphRoot, Path=Clip}" Stroke="{StaticResource Frame}" StrokeThickness="2"
               IsHitTestVisible="False" Stretch="None"/>
         <Border x:Name="Surface" Padding="12" TextElement.FontFamily="{StaticResource Sans}"
                 TextElement.Foreground="{StaticResource Sand}" Visibility="Hidden">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
             </Grid.RowDefinitions>
             <Border x:Name="ToolbarFrame" Opacity="0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"
                     Padding="0,0,0,9" Margin="0,0,0,9">
             <Border.RenderTransform><TranslateTransform x:Name="ToolbarOffset"/></Border.RenderTransform>
             <Grid x:Name="Toolbar">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="76"/>
+                    <ColumnDefinition x:Name="ToolbarSearchColumn" Width="*" MinWidth="86"/>
                     <ColumnDefinition Width="2.75*" MaxWidth="256"/>
-                    <ColumnDefinition Width="*" MinWidth="76"/>
+                    <ColumnDefinition x:Name="ToolbarActionsColumn" Width="*" MinWidth="86"/>
                 </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="16"/><RowDefinition Height="40"/>
-                </Grid.RowDefinitions>
-                <StackPanel x:Name="ToolbarActions" Grid.Row="1" Grid.Column="2" Margin="8,0,0,0"
+                <StackPanel x:Name="ToolbarActions" Grid.Column="2"
                             Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-                    <ContentControl x:Name="ToolbarCopied" Style="{StaticResource CopiedBadge}" VerticalAlignment="Center">
-                        <ContentControl.RenderTransform><TranslateTransform x:Name="ToolbarCopiedOffset"/></ContentControl.RenderTransform>
-                    </ContentControl>
-                    <Border Width="23" Height="19" Background="{StaticResource Hairline}" BorderBrush="{StaticResource Line}"
+                    <Image x:Name="ToolbarCopied" Width="36" Height="42" Style="{StaticResource CopyConfirmation}" VerticalAlignment="Center"/>
+                    <Border x:Name="CategoryCounter" Width="23" Height="19" Background="{StaticResource Hairline}" BorderBrush="{StaticResource Line}"
                             BorderThickness="1" CornerRadius="{StaticResource Radius}" VerticalAlignment="Center">
                         <TextBlock x:Name="CategoryCount" Text="0" Style="{StaticResource Mono}" FontSize="10" TextAlignment="Center"
                                    VerticalAlignment="Center" Foreground="{StaticResource Secondary}" ToolTip="Записей в категории"/>
@@ -122,7 +124,7 @@
                               Data="M 2,4 L 14,4 M 6,4 L 6,2 L 10,2 L 10,4 M 3.5,4 L 4.5,14 L 11.5,14 L 12.5,4 M 6.5,7 L 6.7,11.5 M 9.5,7 L 9.3,11.5"/>
                     </Button>
                 </StackPanel>
-                <Grid x:Name="SearchArea" Grid.Row="1" Margin="0,0,8,0" VerticalAlignment="Center">
+                <Grid x:Name="SearchArea" Margin="0,0,8,0" VerticalAlignment="Center">
                     <Grid x:Name="SearchSlot" Width="{Binding ActualWidth, ElementName=SearchArea}" MaxWidth="224"
                           HorizontalAlignment="Left">
                         <TextBox x:Name="Search" Style="{StaticResource Field}" Tag="Поиск"
@@ -133,60 +135,57 @@
                               Stroke="{StaticResource Muted}"/>
                     </Grid>
                 </Grid>
-                <Grid x:Name="CategoryBar" Grid.Column="1" Grid.RowSpan="2">
-                    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                            CornerRadius="{StaticResource Radius}" IsHitTestVisible="False" Height="40" VerticalAlignment="Bottom"/>
+                <Grid x:Name="CategoryBar" Grid.Column="1" Height="54" Margin="2,0" VerticalAlignment="Center"
+                      UseLayoutRounding="False">
                     <ListBox x:Name="Categories" SelectionChanged="Category_Changed" Background="Transparent"
                              BorderThickness="0" Padding="0" Focusable="False" AutomationProperties.Name="Категории">
                         <ListBox.Template><ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate></ListBox.Template>
-                        <ListBox.ItemsPanel><ItemsPanelTemplate><history:ShelfCategoryPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <history:ShelfCategoryPanel Rows="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
+                                                            SelectionFill="{StaticResource Frame}" SelectionStroke="{StaticResource HoverLine}"
+                                                            SelectedIndex="{Binding SelectedIndex, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid IsHitTestVisible="False">
-                                    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="38"/></Grid.RowDefinitions>
-                                    <Grid ClipToBounds="True">
-                                        <TextBlock x:Name="CategoryLabel" Text="{Binding Name}" TextAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis" Foreground="{StaticResource Sand}" FontSize="10"
-                                                   FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="3,0"
-                                                   Opacity="{Binding Path=(history:ShelfCategoryPanel.Expansion), RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
-                                    </Grid>
-                                    <Viewbox Grid.Row="1" MaxWidth="29" MaxHeight="29" StretchDirection="DownOnly"
-                                             VerticalAlignment="Center">
-                                        <history:ShelfCategoryIcon Width="29" Height="29" Category="{Binding Category}"
-                                            Hovered="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                            Selected="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
-                                    </Viewbox>
-                                </Grid>
+                                <Viewbox MaxWidth="29" MaxHeight="29" StretchDirection="DownOnly"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <history:ShelfCategoryIcon Width="29" Height="29" Category="{Binding Category}"
+                                        Hovered="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                        Selected="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+                                </Viewbox>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="Cursor" Value="Hand"/>
                                 <Setter Property="ToolTip" Value="{Binding Name}"/>
+                                <Setter Property="ToolTipService.ShowsToolTipOnKeyboardFocus" Value="False"/>
                                 <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
                                 <Setter Property="Template">
                                     <Setter.Value>
                                         <ControlTemplate TargetType="ListBoxItem">
-                                            <Grid Background="Transparent" Margin="1">
-                                                <Border x:Name="Pill" Background="{StaticResource Raised}" Opacity="0"
-                                                        CornerRadius="{StaticResource Radius}" IsHitTestVisible="False"/>
-                                                <Border Background="{StaticResource Frame}" BorderBrush="{StaticResource HoverLine}"
-                                                        BorderThickness="1" CornerRadius="{StaticResource Radius}" IsHitTestVisible="False"
-                                                        Opacity="{Binding Path=(history:ShelfCategoryPanel.Expansion), RelativeSource={RelativeSource TemplatedParent}}"/>
-                                                <ContentPresenter/>
+                                            <Grid Background="Transparent">
+                                                <Grid x:Name="CategoryFace" Margin="4,9" RenderTransformOrigin=".5,.5" IsHitTestVisible="False">
+                                                    <Grid.RenderTransform>
+                                                        <ScaleTransform ScaleX="{Binding Path=(history:ShelfCategoryPanel.ButtonScale), RelativeSource={RelativeSource TemplatedParent}}"
+                                                                        ScaleY="{Binding Path=(history:ShelfCategoryPanel.ButtonScale), RelativeSource={RelativeSource TemplatedParent}}"/>
+                                                    </Grid.RenderTransform>
+                                                    <ContentPresenter/>
+                                                </Grid>
                                             </Grid>
-                                            <ControlTemplate.Triggers>
-                                                <MultiTrigger>
-                                                    <MultiTrigger.Conditions>
-                                                        <Condition Property="IsMouseOver" Value="True"/>
-                                                        <Condition Property="IsSelected" Value="False"/>
-                                                    </MultiTrigger.Conditions>
-                                                    <Setter TargetName="Pill" Property="ui:UiMotion.Hovered" Value="True"/>
-                                                </MultiTrigger>
-                                            </ControlTemplate.Triggers>
                                         </ControlTemplate>
                                     </Setter.Value>
                                 </Setter>
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="history:ShelfCategoryPanel.ScaleTarget" Value="{x:Static history:ShelfCategoryPanel.EmphasizedScale}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="history:ShelfCategoryPanel.ScaleTarget" Value="{x:Static history:ShelfCategoryPanel.EmphasizedScale}"/>
+                                    </Trigger>
+                                </Style.Triggers>
                             </Style>
                         </ListBox.ItemContainerStyle>
                     </ListBox>
@@ -196,7 +195,6 @@
             <Grid x:Name="ShelfBody" Grid.Row="1" Opacity="0" ClipToBounds="True">
             <Grid.RenderTransform><TranslateTransform x:Name="ShelfBodyOffset"/></Grid.RenderTransform>
             <Grid x:Name="CategoryContent">
-                <Grid.RenderTransform><TranslateTransform x:Name="CategoryContentOffset"/></Grid.RenderTransform>
             <ListBox x:Name="Entries" BorderThickness="0" Padding="0" Background="Transparent"
                      PreviewMouseWheel="Entries_MouseWheel"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -205,7 +203,7 @@
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                        <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                        <Setter Property="VerticalContentAlignment" Value="Top"/>
                         <Setter Property="Focusable" Value="False"/>
                         <Setter Property="Template">
                             <Setter.Value>
@@ -220,52 +218,70 @@
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Border x:Name="Card" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}"
-                                BorderThickness="1" CornerRadius="{StaticResource Radius}" Padding="12"
+                                BorderThickness="1" CornerRadius="{StaticResource Radius}" Padding="12" Height="180"
                                 Margin="{DynamicResource ShelfCardGap}" Width="{DynamicResource ShelfCardWidth}"
-                                Loaded="Entry_Loaded" DataContextChanged="Entry_Changed"
+                                HorizontalAlignment="Left" Loaded="Entry_Loaded" DataContextChanged="Entry_Changed"
                                 AutomationProperties.Name="{Binding Item.Label}">
-                            <StackPanel>
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <Border Width="36" Height="36" VerticalAlignment="Top" CornerRadius="{StaticResource Radius}" Margin="0,0,9,0"
-                                            Background="{StaticResource Frame}">
-                                        <history:ShelfCategoryIcon Width="23" Height="23" Category="{Binding Category}"
-                                                                   Selected="True" IsHitTestVisible="False"/>
-                                    </Border>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock x:Name="EntryText" Text="{Binding Title}" Foreground="{StaticResource Sand}" FontWeight="SemiBold"
-                                                   FontSize="13" TextWrapping="Wrap" MaxHeight="70" TextTrimming="CharacterEllipsis"/>
-                                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                            <Border x:Name="Badge" Background="{StaticResource Frame}" CornerRadius="4"
-                                                    Margin="0,0,7,0" Padding="5,1">
-                                                <TextBlock Text="{Binding Badge}" Foreground="{StaticResource Cyan}" FontFamily="{StaticResource MonoFace}" FontSize="9"/>
-                                            </Border>
-                                            <TextBlock Text="{Binding Meta}" Style="{StaticResource Mono}" VerticalAlignment="Center"
-                                                       Foreground="{StaticResource Muted}" FontSize="10"/>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Grid>
-                                <Border x:Name="PreviewWell" Background="{StaticResource Canvas}" CornerRadius="{StaticResource Radius}" Padding="4" Margin="0,9,0,0">
-                                    <Image Source="{Binding Item.Thumbnail}" Height="{DynamicResource ShelfPreviewHeight}" Stretch="Uniform"/>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="26"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="26"/>
+                                </Grid.RowDefinitions>
+                                <Border Width="26" HorizontalAlignment="Left" CornerRadius="{StaticResource Radius}"
+                                        Background="{StaticResource Frame}">
+                                    <history:ShelfCategoryIcon Width="18" Height="18" Category="{Binding Category}"
+                                                               Selected="True" IsHitTestVisible="False"/>
                                 </Border>
-                                <TextBlock x:Name="Details" Text="{Binding Details}" Foreground="{StaticResource Muted}" FontSize="11"
-                                           TextWrapping="Wrap" MaxHeight="29" TextTrimming="CharacterEllipsis" Margin="0,8,0,0"
-                                           ToolTip="{Binding Details}"/>
-                            </StackPanel>
+                                <Border x:Name="Badge" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        Background="{StaticResource Frame}" CornerRadius="{StaticResource Radius}" Padding="5,1">
+                                    <TextBlock Text="{Binding Badge}" Foreground="{StaticResource Cyan}" FontFamily="{StaticResource MonoFace}" FontSize="9"/>
+                                </Border>
+                                <Grid Grid.Row="1">
+                                    <StackPanel x:Name="EntryContent" VerticalAlignment="Center" Visibility="Collapsed">
+                                        <TextBlock x:Name="EntryText" Text="{Binding Title}" Foreground="{StaticResource Sand}" FontWeight="SemiBold"
+                                                   FontSize="13" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                   LineStackingStrategy="BlockLineHeight" LineHeight="16" MaxHeight="64" ToolTip="{Binding Title}"/>
+                                        <TextBlock x:Name="Details" Text="{Binding Details}" Foreground="{StaticResource Muted}" FontSize="11"
+                                                   TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                   LineStackingStrategy="BlockLineHeight" LineHeight="14" MaxHeight="28" Margin="0,4,0,0"
+                                                   ToolTip="{Binding Details}"/>
+                                    </StackPanel>
+                                    <Border x:Name="PreviewWell" Background="{StaticResource Canvas}" CornerRadius="{StaticResource Radius}"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" Padding="4"
+                                            ToolTip="{Binding Title}">
+                                        <Image Source="{Binding Item.Thumbnail}" Stretch="Uniform"/>
+                                    </Border>
+                                </Grid>
+                                <Grid Grid.Row="2" VerticalAlignment="Bottom">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="PreviewDetails" Text="{Binding Details}" Foreground="{StaticResource Muted}"
+                                               FontSize="10" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Details}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Meta}" Style="{StaticResource Mono}" VerticalAlignment="Center"
+                                               Foreground="{StaticResource Muted}" FontSize="10"/>
+                                </Grid>
+                            </Grid>
                         </Border>
                         <DataTemplate.Triggers>
                             <DataTrigger Binding="{Binding Item.Thumbnail}" Value="{x:Null}">
+                                <Setter TargetName="EntryContent" Property="Visibility" Value="Visible"/>
                                 <Setter TargetName="PreviewWell" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="PreviewDetails" Property="Visibility" Value="Collapsed"/>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Badge}" Value="">
                                 <Setter TargetName="Badge" Property="Visibility" Value="Collapsed"/>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding Details}" Value="">
                                 <Setter TargetName="Details" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="PreviewDetails" Property="Visibility" Value="Collapsed"/>
                             </DataTrigger>
                             <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Card" Property="Background" Value="{StaticResource Raised}"/>
                                 <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource HoverLine}"/>
+                            </Trigger>
+                            <Trigger SourceName="Card" Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource FocusLine}"/>
                             </Trigger>
                         </DataTemplate.Triggers>
                     </DataTemplate>
@@ -279,6 +295,12 @@
                 <TextBlock x:Name="EmptyHint" Style="{StaticResource Hint}" TextAlignment="Center" Margin="0,3,0,0"/>
             </StackPanel>
             </Grid>
+            <Border x:Name="StatusFrame" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Margin="8,0,8,12" Padding="8,5" MaxWidth="320" IsHitTestVisible="False"
+                    Style="{StaticResource Card}" Background="{StaticResource Raised}" Visibility="Collapsed">
+                <TextBlock x:Name="Status" Foreground="{StaticResource Cyan}" FontSize="11" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite"/>
+            </Border>
             </Grid>
             <Border x:Name="DropTarget" Grid.Row="1" Background="{StaticResource Frame}" BorderBrush="{StaticResource Cyan}"
                     BorderThickness="1" CornerRadius="{StaticResource Radius}" Visibility="Collapsed" IsHitTestVisible="False">
@@ -287,14 +309,18 @@
                     <TextBlock Text="Добавить в историю" Style="{StaticResource Title}" HorizontalAlignment="Center"/>
                 </StackPanel>
             </Border>
-            <TextBlock x:Name="Status" Grid.Row="2" Foreground="{StaticResource Cyan}" FontSize="11"
-                       Visibility="Collapsed" Margin="1,5,0,0" TextWrapping="Wrap"/>
         </Grid>
         </Border>
         <Canvas IsHitTestVisible="False">
-            <ContentControl x:Name="TabCopied" Width="20" Height="20" Style="{StaticResource CopiedBadge}">
-                <ContentControl.RenderTransform><TranslateTransform x:Name="TabCopiedOffset"/></ContentControl.RenderTransform>
-            </ContentControl>
+            <Image x:Name="TabCopied" Width="24" Height="28" Style="{StaticResource CopyConfirmation}"
+                   RenderTransformOrigin=".5,.5">
+                <Image.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="TabCopiedScale"/>
+                        <TranslateTransform x:Name="TabCopiedOffset"/>
+                    </TransformGroup>
+                </Image.RenderTransform>
+            </Image>
         </Canvas>
     </Grid>
 </Window>

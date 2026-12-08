@@ -122,7 +122,7 @@ internal sealed class ShelfCategoryIcon : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        double scale = Math.Min(RenderSize.Width, RenderSize.Height) / 32 * (1 + .08 * HoverMotion);
+        double scale = Math.Min(RenderSize.Width, RenderSize.Height) / 32;
         double press = -EaseBetween(SelectionTime, 0, .15) + 1.26 * EaseBetween(SelectionTime, .15, .48) -
                        .26 * EaseBetween(SelectionTime, .48, .84);
         double widthScale = scale * (1 - .025 * press);
