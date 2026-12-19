@@ -1,0 +1,21 @@
+[package]
+name = "wumo-render"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+wumo-core = { path = "../wumo-core" }
+wumo-win = { path = "../wumo-win", features = ["compound"] }
+base64 = "=0.23.1"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+flate2 = "=1.1.11"
+crc32fast = "=1.5.6"
+roxmltree = "=0.21.3"
+png.workspace = true
+zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }
+zune-core = "=0.5.4"
+
+[dev-dependencies]
+wumo-win = { path = "../wumo-win", features = ["test-compound"] }

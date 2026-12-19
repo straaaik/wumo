@@ -1,0 +1,11 @@
+{
+  "asset": {"version":"2.0","generator":"Wumo QA"},
+  "buffers": [{"byteLength":200,"uri":"data:application/octet-stream;base64,AAAAvwAAAL8AAAC//6pV/wAAAD8AAAC/AAAAv/+qVf8AAAC/AAAAPwAAAL//qlX/AAAAPwAAAD8AAAC//6pV/wAAAL8AAAC/AAAAP/+qVf8AAAA/AAAAvwAAAD//qlX/AAAAvwAAAD8AAAA//6pV/wAAAD8AAAA/AAAAP/+qVf8AAAIAAQABAAIAAwAEAAUABgAFAAcABgAAAAEABAAEAAEABQACAAYAAwADAAYABwAAAAQAAgACAAQABgABAAMABQADAAcABQA="}],
+  "bufferViews": [{"buffer":0,"byteLength":128,"byteStride":16},{"buffer":0,"byteOffset":128,"byteLength":72}],
+  "accessors": [{"bufferView":0,"componentType":5126,"type":"VEC3","count":8,"min":[-0.5,-0.5,-0.5],"max":[0.5,0.5,0.5]},{"bufferView":0,"byteOffset":12,"componentType":5121,"normalized":true,"type":"VEC4","count":8},{"bufferView":1,"componentType":5123,"type":"SCALAR","count":36}],
+  "materials": [{"pbrMetallicRoughness":{"baseColorFactor":[1,0.5,0.25,1]}},{"pbrMetallicRoughness":{"baseColorFactor":[0.12,0.55,0.9,1]}}],
+  "meshes": [{"primitives":[{"attributes":{"POSITION":0,"COLOR_0":1},"indices":2,"material":0}]},{"primitives":[{"attributes":{"POSITION":0},"indices":2,"material":1}]}],
+  "nodes": [{"translation":[5,0,-1],"children":[1,2,3]},{"mesh":0,"translation":[-1,0,0],"scale":[0.5,2,1]},{"mesh":0,"matrix":[0.5,0,0,0,0,2,0,0,0,0,1,0,1,0,0,1]},{"mesh":1,"translation":[0,-1.25,0],"scale":[2.5,0.5,1.25],"rotation":[0,0,1,0]}],
+  "scenes": [{"nodes":[0]}],
+  "scene": 0
+}

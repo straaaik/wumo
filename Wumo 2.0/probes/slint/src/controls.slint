@@ -1,0 +1,195 @@
+import "../../../../design/3d-labs/fonts/Inter-Variable.ttf";
+import "../../../../design/3d-labs/fonts/JetBrainsMono-Variable.ttf";
+
+export global Theme {
+    in-out property <bool> contrast;
+    in-out property <bool> still;
+    out property <duration> fast: still ? 0ms : 150ms;
+    out property <color> base: contrast ? #000 : #0a0a0a;
+    out property <color> panel: contrast ? #000 : #121212;
+    out property <color> text: contrast ? #fff : #d2ccbb;
+    out property <color> second: contrast ? #fff : #a49f92;
+    out property <color> faint: contrast ? #ddd : #827e74;
+    out property <color> edge: contrast ? #aaa : #d2ccbb25;
+    out property <color> line: contrast ? #777 : #d2ccbb19;
+    out property <color> cyan: contrast ? #0ff : #00d3f2;
+    out property <color> green: #00d492;
+    out property <color> amber: #ffb900;
+    out property <color> rose: #ff637e;
+    out property <string> mono: "JetBrains Mono";
+    out property <length> radius: 4px;
+    out property <length> gap: 12px;
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: 12px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Data inherits Label {
+    font-family: Theme.mono;
+    font-size: 11px;
+    color: Theme.second;
+}
+
+export component Caption inherits Data {
+    font-weight: 600;
+    letter-spacing: 0.55px;
+}
+
+export component Rule inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+export component Hit inherits Rectangle {
+    in property <string> name;
+    in property <bool> available: true;
+    out property <bool> hot: available && (mouse.has-hover || key.has-focus);
+    out property <bool> focused: key.has-focus;
+    callback activated;
+    callback step(int);
+    accessible-role: button;
+    accessible-label: name;
+    accessible-enabled: available;
+    accessible-action-default => { if root.available { root.activated(); } }
+    forward-focus: key;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: self.focused ? Theme.cyan : transparent;
+    key := FocusScope {
+        enabled: root.available;
+        key-pressed(ev) => {
+            if ev.text == " " || ev.text == Key.Return {
+                root.activated(); return accept;
+            }
+            if ev.text == Key.LeftArrow || ev.text == Key.DownArrow { root.step(-1); return accept; }
+            if ev.text == Key.RightArrow || ev.text == Key.UpArrow { root.step(1); return accept; }
+            return reject;
+        }
+    }
+    mouse := TouchArea {
+        enabled: root.available;
+        mouse-cursor: pointer;
+        clicked => { root.activated(); }
+    }
+    @children
+}
+
+export component Cmd inherits Hit {
+    in property <string> title;
+    in property <image> icon;
+    in property <bool> active;
+    in property <bool> nav;
+    property <bool> lit: self.hot || active;
+    name: title;
+    height: 28px;
+    opacity: self.available ? 1 : 0.4;
+    border-color: self.focused ? Theme.cyan : self.hot ? #d2ccbb36 : nav ? transparent : Theme.line;
+    background: self.hot ? #d2ccbb22 : nav ? transparent : #d2ccbb0c;
+    animate background, border-color { duration: Theme.fast; }
+    HorizontalLayout { cross-axis-alignment: center;
+        alignment: center; spacing: 4px; padding-left: 4px; padding-right: 4px;
+        if root.icon.width > 0: Image {
+            source: root.icon; width: 13px; height: 13px;
+            colorize: root.lit ? Theme.cyan : Theme.faint;
+        }
+        Data { text: "["; color: root.lit ? Theme.cyan : root.nav ? transparent : Theme.faint; font-weight: 700; font-size: 12px; }
+        Label {
+            text: root.title; color: root.lit ? Theme.text : Theme.second;
+            font-family: root.nav ? "Inter" : Theme.mono;
+            letter-spacing: root.nav ? 0.6px : 0px;
+            font-weight: root.lit ? 700 : 400;
+            overflow: clip;
+        }
+        Data { text: "]"; color: root.lit ? Theme.cyan : root.nav ? transparent : Theme.faint; font-weight: 700; font-size: 12px; }
+    }
+}
+
+export component Lamp inherits Hit {
+    in property <color> fill;
+    in property <color> stroke;
+    in property <string> sign;
+    width: 18px; height: 24px;
+    Rectangle {
+        width: 12px; height: 12px; border-radius: 6px;
+        background: root.fill; border-width: 1px; border-color: root.stroke;
+        if root.hot: Label { text: root.sign; horizontal-alignment: center; color: #080808; font-size: 10px; font-weight: 700; }
+    }
+}
+
+export component Toggle inherits Hit {
+    in property <bool> checked;
+    in property <string> title;
+    name: title + (checked ? ", включено" : ", выключено");
+    height: 32px;
+    background: self.hot ? #d2ccbb0c : transparent;
+    accessible-role: checkbox;
+    accessible-checked: checked;
+    HorizontalLayout { cross-axis-alignment: center;
+        spacing: 8px; padding-left: 3px; padding-right: 3px;
+        Label { text: root.title; horizontal-stretch: 1; }
+        Data { text: root.checked ? "Вкл" : "Выкл"; color: root.checked ? Theme.green : Theme.second; }
+        Rectangle {
+            width: 28px; height: 16px; border-radius: 8px; border-width: 1px;
+            background: root.checked ? #002c22 : #242424;
+            border-color: root.checked ? #007a55 : Theme.edge;
+            Rectangle {
+                height: 10px; width: 10px; border-radius: 5px;
+                background: root.checked ? Theme.green : Theme.second;
+                x: root.checked ? 15px : 3px;
+                animate x { duration: Theme.fast; easing: ease-out; }
+            }
+        }
+    }
+}
+
+export component Knob inherits Hit {
+    in property <string> title;
+    in property <string> suffix: "%";
+    in property <int> low;
+    in property <int> high: 100;
+    in property <int> value;
+    callback adjust(int);
+    name: title + " " + value + suffix;
+    accessible-role: slider;
+    accessible-value: value;
+    accessible-value-minimum: low;
+    accessible-value-maximum: high;
+    accessible-action-increment => { root.step(1); }
+    accessible-action-decrement => { root.step(-1); }
+    in property <bool> dense;
+    height: dense ? 40px : 46px;
+    step(delta) => { root.adjust(clamp(root.value + delta, root.low, root.high)); }
+    VerticalLayout {
+        padding-left: 5px; padding-right: 5px;
+        HorizontalLayout { cross-axis-alignment: center;
+            Label { text: root.title; horizontal-stretch: 1; color: Theme.second; }
+            Data { text: root.value + root.suffix; color: Theme.text; font-size: 12px; font-weight: 600; }
+        }
+        Rectangle {
+            height: 22px;
+            path := Rectangle {
+                background: Theme.edge; height: 3px; border-radius: 1.5px;
+                fill := Rectangle {
+                    x: 0; width: parent.width * (root.value - root.low) / (root.high - root.low);
+                    background: root.hot || tap.has-hover ? Theme.cyan : #007d91;
+                }
+                Rectangle {
+                    x: fill.width - 5px; width: 10px; height: 10px; border-radius: 5px;
+                    background: tap.has-hover || root.focused ? Theme.cyan : Theme.text;
+                }
+            }
+            tap := TouchArea {
+                mouse-cursor: ew-resize;
+                function update() {
+                    root.adjust(round(root.low + clamp(self.mouse-x / self.width, 0, 1) * (root.high - root.low)));
+                }
+                moved => { if self.pressed { self.update(); } }
+                pointer-event(ev) => { if ev.kind == PointerEventKind.down { self.update(); } }
+            }
+        }
+    }
+}

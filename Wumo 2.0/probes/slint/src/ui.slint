@@ -1,0 +1,709 @@
+import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
+import { Theme, Hit, Cmd, Lamp, Knob, Rule, Label, Data, Caption, Toggle } from "controls.slint";
+
+export struct FormatItem { name: string, ext: string, checked: bool, index: int }
+export struct Paint { hex: string, tint: color, name: string }
+
+component Swatches inherits HorizontalLayout {
+    in property <[Paint]> paints;
+    in property <int> selected;
+    callback pick(int);
+    cross-axis-alignment: center;
+    spacing: 2px; height: 28px;
+    for p[i] in root.paints: Hit {
+        height: 28px;
+        name: p.name + " " + p.hex;
+        border-color: self.focused ? Theme.cyan : i == root.selected ? Theme.text : self.hot ? Theme.faint : transparent;
+        Rectangle {
+            width: min(parent.width - 6px, 22px); height: self.width;
+            background: p.tint; border-radius: 3px;
+            if i == root.selected: Image {
+                source: @image-url("../../../../design/3d-labs/icons/check.svg");
+                width: 14px; height: 14px; colorize: i == 7 ? #fff : #111;
+            }
+        }
+        activated => { root.pick(i); }
+    }
+}
+
+component RailLink inherits Hit {
+    in property <string> title;
+    in property <string> detail;
+    in property <image> glyph;
+    in property <bool> current;
+    in property <string> short-title;
+    in property <bool> pending;
+    property <bool> stacked: self.width < 100px;
+    name: title + " " + detail + (pending ? ", есть изменения" : "");
+    height: stacked ? 56px : self.width < 150px ? 38px : 52px;
+    background: current ? #262626 : self.hot ? #d2ccbb10 : transparent;
+    animate background { duration: Theme.fast; }
+    if root.current: Rectangle { x: 0; width: 2px; height: parent.height - 14px; background: Theme.cyan; }
+    if root.pending: Rectangle {
+        width: 6px; height: 6px; border-radius: 3px; x: root.width - 11px; y: 7px; background: Theme.amber;
+    }
+    if root.stacked: VerticalLayout {
+        alignment: center; spacing: 4px; cross-axis-alignment: center;
+        Image { width: 17px; height: 17px; colorize: root.current || root.hot ? Theme.cyan : Theme.second; source: root.glyph; }
+        Label { text: root.short-title; font-size: 11px; font-weight: root.current ? 700 : 500; color: root.current || root.hot ? Theme.text : Theme.second; }
+    }
+    if !root.stacked: HorizontalLayout {
+        padding-left: 12px; padding-right: 4px; spacing: 10px; cross-axis-alignment: center;
+        Image { width: 16px; height: 16px; colorize: root.current || root.hot ? Theme.cyan : Theme.second; source: root.glyph; }
+        VerticalLayout {
+            spacing: 3px; alignment: center;
+            Label { text: root.title; font-weight: root.current ? 700 : 500; color: root.current || root.hot ? Theme.text : Theme.second; }
+            if root.width >= 150px && root.detail != "": Data { text: root.detail; color: Theme.faint; }
+        }
+    }
+}
+
+component FeatureRow inherits Rectangle {
+    in property <string> title;
+    in property <string> info;
+    in property <string> action;
+    in property <image> icon;
+    in property <bool> checked;
+    in property <bool> formats;
+    callback toggle;
+    callback details;
+    callback catalog;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; spacing: 10px; cross-axis-alignment: center;
+        Image { source: root.icon; colorize: root.checked ? Theme.cyan : Theme.faint; width: 20px; height: 20px; }
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center; spacing: 3px;
+            Label { text: root.title; font-weight: 600; font-size: 13px; }
+            Data { text: root.info; }
+        }
+        if root.formats: Cmd { title: "Форматы"; width: 98px; activated => { root.catalog(); } }
+        Cmd { title: root.action; width: 108px; activated => { root.details(); } }
+        Rectangle { width: 1px; height: 20px; background: Theme.edge; }
+        Toggle {
+            width: 84px; title: ""; checked: root.checked;
+            name: root.title + (root.checked ? ", включено" : ", выключено");
+            activated => { root.toggle(); }
+        }
+    }
+}
+
+export component Lab inherits Window {
+    init => { Palette.color-scheme = ColorScheme.dark; }
+    title: widgets ? "Wumo 2.0 · Виджеты" : "Wumo 2.0 · Настройка миниатюр";
+    no-frame: true;
+    resize-border-width: self.maximized ? 0px : 6px;
+    preferred-width: widgets ? 1224px : 1040px;
+    preferred-height: 702px;
+    min-width: 606px;
+    min-height: 416px;
+    default-font-family: "Inter";
+    background: Theme.base;
+    in-out property <bool> contrast <=> Theme.contrast;
+    in-out property <bool> still <=> Theme.still;
+    // Сравнение исходных макетов A/B/C доступно при запуске с --compare.
+    in-out property <bool> widgets: true;
+    in-out property <bool> formats-expanded;
+    property <length> model-offset;
+    property <length> collapsed-offset;
+    property <bool> position-list;
+    property <bool> editor: widgets && page == 0;
+    out property <length> editor-offset: scroll.content-y;
+    property <bool> separate-page: widgets && page >= 3;
+    in-out property <int> mode;
+    property <bool> compact: mode == 1;
+    property <bool> workspace: mode == 2;
+    property <bool> short-tabs: self.width < (compact ? 640px : 820px);
+    property <[image]> icons: [
+        @image-url("../../../../design/3d-labs/icons/box.svg"),
+        @image-url("../../../../design/3d-labs/icons/layers.svg"),
+        @image-url("../../../../design/3d-labs/icons/eye.svg"),
+        @image-url("../../../../design/3d-labs/icons/clipboard.svg"),
+        @image-url("../../../../design/3d-labs/icons/settings.svg")
+    ];
+    in-out property <int> page;
+    in-out property <image> frame;
+    in-out property <string> error;
+    in-out property <string> message;
+    out property <bool> model-visible: !root.separate-page && (!root.workspace || root.page == 0);
+    callback visibility-changed;
+    changed model-visible => { root.visibility-changed(); }
+    in-out property <int> latest-id;
+    in-out property <bool> busy;
+    in-out property <int> yaw: 35;
+    in-out property <int> pitch: 25;
+    in-out property <int> light: 65;
+    in-out property <int> zoom: 100;
+    in-out property <int> margin: 12;
+    in-out property <int> paint;
+    in-out property <bool> original;
+    in-out property <bool> thumbnails: true;
+    in-out property <bool> quick;
+    in-out property <bool> history;
+    in-out property <int> shelf-edge;
+    in-out property <bool> shelf-visible;
+    callback show-shelf(bool);
+    in-out property <int> hotkey;
+    in-out property <bool> model-dirty;
+    in-out property <bool> history-dirty;
+    out property <bool> dirty: !widgets ? model-dirty || history-dirty : page == 3 ? history-dirty : page < 3 && model-dirty;
+    in-out property <[FormatItem]> formats;
+    in-out property <int> selected;
+    in-out property <string> query;
+    in-out property <[Paint]> paints;
+    in property <bool> narrow: self.width < (widgets ? 960px : 820px);
+    in property <bool> small: self.height < 540px;
+    property <length> pad: narrow || small ? 12px : 20px;
+    property <length> column: narrow ? (widgets && self.width < 660px ? 244px : 264px)
+        : clamp((self.width - (widgets ? rail : 0px)) * 0.335, 302px, 388px);
+    property <length> top: editor ? (small ? 44px : 52px) + pad : small ? 88px : 104px;
+    property <length> bottom: small ? 44px : 56px;
+    property <bool> home: compact && page == 5;
+    property <length> body-h: self.height - top - bottom;
+    property <length> gap: small ? 8px : 12px;
+    property <length> rail: widgets ? (narrow ? 76px : 184px) : narrow ? 134px : 192px;
+    property <length> work-x: rail + pad;
+    property <length> dock-h: error != "" ? 0px : small ? 108px : self.width < 1000px ? 182px : 136px;
+    property <length> features-h: clamp(body-h * 0.56, 160px, body-h - 120px - gap);
+    property <length> thumb-w: min(self.width * 0.31, (body-h - features-h - gap) * 1.36);
+    callback compact-window(bool);
+    property <string> section: widgets ? (page == 3 ? "БУФЕР ОБМЕНА" : page == 4 ? "ОБЩИЕ" : "3D-МОДЕЛИ")
+        : ["МИНИАТЮРЫ", "ФОРМАТЫ", "ПРОСМОТР", "ИСТОРИЯ", "ОБЩИЕ", "ОБЗОР"][page];
+    callback wm(int);
+    callback retry;
+    callback update-view;
+    callback sync;
+    callback filter;
+    callback select-format(int);
+    callback apply;
+    callback undo;
+    // За кружками весь заголовок свободен для перемещения окна.
+    public pure function can-drag(px: length, py: length) -> bool {
+        return py >= root.resize-border-width && py < header.y + header.height
+            && px >= header.x + maxi.x + maxi.width && px < root.width - root.resize-border-width;
+    }
+    public function navigate(to: int) {
+        if root.editor { root.model-offset = scroll.content-y; }
+        root.page = to;
+        root.message = "";
+        scroll.content-y = root.editor ? root.model-offset : 0px;
+    }
+    public function switch-mode(next: int) {
+        if root.compact != (next == 1) { root.compact-window(next == 1); }
+        root.mode = next;
+        root.navigate(next == 1 ? 5 : 0);
+    }
+    public function reset-view() {
+        root.light = 65; root.margin = 12;
+        root.camera(35,25,100);
+    }
+    public function camera(a: int, b: int, z: int) {
+        root.yaw = mod(a + 540, 360) - 180;
+        root.pitch = clamp(b, -90, 90);
+        root.zoom = clamp(z, 35, 400);
+        root.update-view();
+    }
+    public function repaint(i: int) {
+        root.paint = i;
+        root.original = false;
+        root.update-view();
+    }
+    public function toggle(i: int) {
+        if i == 0 { root.thumbnails = !root.thumbnails; }
+        if i == 1 { root.quick = !root.quick; }
+        if i == 2 { root.history = !root.history; }
+        root.sync();
+    }
+    public function assign(k: int) {
+        root.hotkey = k;
+        root.quick = true;
+        root.sync();
+    }
+    changed query => { root.filter(); }
+    Rectangle {
+        border-width: 1px; border-color: Theme.edge;
+        header := Rectangle {
+            x: 1px; y: 1px; width: root.width - 2px; height: root.small ? 43px : 51px;
+            background: Theme.panel;
+            Rule { y: parent.height - 1px; }
+            HorizontalLayout { cross-axis-alignment: center;
+                padding-left: root.pad - 3px; padding-right: root.pad;
+                close := Lamp { name: "Закрыть"; sign: "×"; fill: #fb2c36cc; stroke: #ff646766; activated => { root.wm(-1); } }
+                mini := Lamp { name: "Свернуть"; sign: "−"; fill: #f0b100cc; stroke: #fdc70066; activated => { root.wm(-2); } }
+                maxi := Lamp { name: "Развернуть или восстановить"; sign: "+"; fill: #00bc7dcc; stroke: #00d49266; activated => { root.wm(-3); } }
+                Rectangle { width: 9px; }
+                Rectangle { width: 1px; height: 16px; background: Theme.edge; }
+                Rectangle { width: 12px; }
+                Data { text: "WUMO"; color: Theme.text; font-weight: 700; font-size: 13px; letter-spacing: 0.8px; }
+                Data { text: "  //  "; color: Theme.faint; font-size: 12px; }
+                Data { text: root.section; font-size: 12px; horizontal-stretch: 1; }
+            }
+        }
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            x: root.workspace || root.widgets ? root.work-x : root.pad; width: root.width - self.x - root.pad;
+            y: header.y + header.height; height: root.top - self.y;
+            if root.separate-page: Label {
+                text: root.page == 3 ? "Буфер обмена" : "Общие параметры";
+                font-size: root.narrow ? 16px : 18px; font-weight: 700;
+            }
+            if !root.widgets && root.mode == 0: HorizontalLayout {
+                cross-axis-alignment: center; width: 370px;
+                for item[i] in ["Миниатюры", "Просмотр", "История", "Общие"]: Cmd {
+                    title: item; nav: true; width: [110px, 94px, 86px, 80px][i];
+                    active: root.page == (i == 0 ? 0 : i + 1) || (i == 0 && root.page == 1);
+                    activated => { root.navigate(i == 0 ? 0 : i + 1); }
+                }
+            }
+            if root.compact: Cmd {
+                title: root.home ? "Все функции" : "К функциям"; width: 124px;
+                active: root.home; nav: root.home;
+                icon: root.home ? @image-url("../../../../design/3d-labs/icons/sliders-horizontal.svg") : @image-url("../../../../design/3d-labs/icons/chevron-left.svg");
+                activated => { root.navigate(5); }
+            }
+            if root.compact: Cmd { title: "Общие"; nav: true; active: root.page == 4; width: 78px; activated => { root.navigate(4); } }
+            if root.workspace: Label {
+                text: ["Модель", "Форматы", "Быстрый просмотр", "История буфера", "Общие параметры"][root.page];
+                font-size: root.narrow ? 15px : 18px; font-weight: 700;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.widgets && root.width >= 880px: Caption { text: "МАКЕТ   "; color: Theme.faint; }
+            for item[i] in (root.widgets ? [] : ["A", "B", "C"]): Cmd {
+                title: root.short-tabs ? item : ["A  Редактор", "B  Панель", "C  Разделы"][i];
+                name: ["A · Стиль миниатюр", "B · Панель функций", "C · Боковое меню"][i];
+                width: root.short-tabs ? 46px : [116px, 104px, 112px][i];
+                active: i == root.mode;
+                background: self.active ? #262626 : transparent;
+                activated => { root.switch-mode(i); }
+            }
+        }
+
+        if root.widgets: Rectangle {
+            x: 1px; y: header.y + header.height; width: root.rail; height: root.height - self.y - 1px;
+            background: Theme.panel;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.edge; }
+            VerticalLayout {
+                padding-left: root.narrow ? 4px : 8px; padding-right: root.narrow ? 4px : 8px;
+                padding-top: 12px; padding-bottom: 12px; spacing: 4px;
+                if !root.narrow: Caption { text: "  ВИДЖЕТЫ"; height: 26px; color: Theme.faint; }
+                RailLink {
+                    title: "3D-модели"; short-title: "Модели"; glyph: root.icons[0];
+                    detail: root.thumbnails ? root.selected + " из 17 форматов" : "Миниатюры выкл";
+                    current: root.page <= 2; pending: root.model-dirty;
+                    activated => { root.navigate(0); }
+                }
+                RailLink {
+                    title: "Буфер обмена"; short-title: "Буфер"; glyph: root.icons[3];
+                    detail: root.history ? "История вкл" : "История выкл";
+                    current: root.page == 3; pending: root.history-dirty;
+                    activated => { root.navigate(3); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Rule {}
+                RailLink {
+                    title: "Общие"; short-title: "Общие"; glyph: root.icons[4]; current: root.page == 4;
+                    activated => { root.navigate(4); }
+                }
+            }
+        }
+
+        if root.workspace: Rectangle {
+            x: 1px; y: header.y + header.height; width: root.rail; height: root.height - self.y - 1px;
+            background: Theme.panel;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.edge; }
+            VerticalLayout {
+                padding-left: 8px; padding-right: 8px; padding-top: 12px; padding-bottom: 12px;
+                spacing: 4px;
+                Caption { text: "  РАЗДЕЛЫ"; height: 26px; color: Theme.faint; }
+                for item[i] in ["Модель", "Форматы", "Просмотр", "История", "Общие"]: RailLink {
+                    title: item;
+                    detail: [root.original ? "Исходные" : root.paints[root.paint].hex, root.selected + " из 17",
+                             root.quick ? ["F4", "Пробел", "F8"][root.hotkey] : "Выключен",
+                             root.history ? "0 записей" : "Выключена", "Интерфейс"][i];
+                    glyph: root.icons[i]; current: root.page == i;
+                    activated => { root.navigate(i); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                if !root.narrow && !root.small && root.page != 0: Hit {
+                    height: min(128px, parent.height - 380px); name: "Настроить миниатюру";
+                    background: self.hot ? #222 : Theme.base;
+                    clip: true;
+                    Image { source: root.frame; image-fit: contain; width: parent.width; height: parent.height; }
+                    if root.error != "": Data { text: "Ошибка миниатюры"; color: Theme.rose; horizontal-alignment: center; }
+                    activated => { root.navigate(0); }
+                }
+                Rule {}
+                if !root.narrow: Toggle { title: "Миниатюры"; checked: root.thumbnails; activated => { root.toggle(0); } }
+                if root.narrow: Data { text: "  WUMO  2.0"; height: 26px; }
+            }
+        }
+
+        if root.home: Rectangle {
+            x: root.pad; y: root.top; width: root.width - 2 * root.pad; height: root.features-h;
+            border-width: 1px; border-color: Theme.edge; border-radius: Theme.radius; background: Theme.panel;
+            VerticalLayout {
+                padding: 1px;
+                for item[i] in ["Миниатюры", "Быстрый просмотр", "История буфера"]: FeatureRow {
+                    title: item;
+                    icon: root.icons[i == 0 ? 0 : i + 1];
+                    info: [root.selected + " из 17 форматов", "Клавиша · " + ["F4", "Пробел", "F8"][root.hotkey], "Записей · 0"][i];
+                    checked: [root.thumbnails, root.quick, root.history][i];
+                    action: ["Стиль", "Клавиша", "История"][i]; formats: i == 0;
+                    height: (root.features-h - 2px) / 3;
+                    toggle => { root.toggle(i); }
+                    details => { root.navigate(i == 0 ? 0 : i + 1); }
+                    catalog => { root.navigate(1); }
+                }
+            }
+            for n in [1, 2]: Rule { y: n * (parent.height - 2px) / 3; }
+        }
+
+        if root.home: Rectangle {
+            x: root.pad; y: root.top + root.features-h + root.gap;
+            height: root.body-h - root.features-h - root.gap; width: root.width - root.pad * 2;
+            border-radius: Theme.radius; border-color: Theme.edge; border-width: 1px; background: Theme.panel;
+            Rectangle { x: root.thumb-w; width: 1px; background: Theme.edge; }
+            VerticalLayout {
+                x: root.thumb-w + 14px; width: parent.width - self.x - 14px;
+                spacing: 8px; alignment: center;
+                HorizontalLayout {
+                    cross-axis-alignment: center; height: 28px; spacing: 6px;
+                    Label { text: "Пример миниатюры"; font-weight: 700; font-size: 13px; horizontal-stretch: 1; }
+                    Cmd { title: "Настроить"; width: 124px; icon: @image-url("../../../../design/3d-labs/icons/move-3d.svg"); activated => { root.navigate(0); } }
+                }
+                if root.error == "": HorizontalLayout {
+                    height: 28px; spacing: 12px; cross-axis-alignment: center;
+                    Swatches {
+                        width: min(296px, parent.width - 110px); paints: root.paints; selected: root.original ? -1 : root.paint;
+                        pick(i) => { root.repaint(i); }
+                    }
+                    Data { text: root.original ? "Исходные" : root.paints[root.paint].hex; color: root.original ? Theme.text : root.paints[root.paint].tint; horizontal-stretch: 1; }
+                }
+                if root.error == "" && parent.height > 112px: Data { text: "Масштаб " + root.zoom + " %    ·    Поворот " + root.yaw + "°"; }
+                if root.error != "": Label { text: root.error; color: Theme.rose; wrap: word-wrap; }
+                if root.error != "": HorizontalLayout {
+                    spacing: 6px; height: 28px;
+                    Cmd { title: "Повторить"; activated => { root.retry(); } }
+                }
+            }
+        }
+
+        panel := Rectangle {
+            visible: !root.home && !(root.workspace && root.page == 0 && root.error != "");
+            width: root.workspace || root.separate-page ? root.width - root.work-x - root.pad : root.column;
+            height: root.workspace && root.page == 0 ? root.dock-h : root.body-h;
+            y: root.top + root.body-h - self.height;
+            x: root.workspace || root.widgets ? root.work-x : root.compact ? root.width - root.pad - self.width : root.pad;
+            background: Theme.panel; border-color: Theme.line; border-width: 1px; border-radius: Theme.radius;
+            scroll := ScrollView {
+                x: 1px; y: 1px; width: panel.width - 2px; height: panel.height - 2px;
+                horizontal-scrollbar-policy: always-off;
+                // После раскрытия показываем поиск и первые строки рядом с кнопкой.
+                // При фильтрации корректируем только прокрутку за границу списка.
+                changed content-height => {
+                    if root.editor {
+                        self.content-y = clamp(root.position-list ? root.model-offset : self.content-y,
+                            min(0px, self.visible-height - self.content-height), 0px);
+                        root.position-list = false;
+                    }
+                }
+                VerticalLayout {
+                    padding: root.workspace && root.page == 0 ? (root.small ? 6px : 12px) : root.narrow ? 12px : 18px; spacing: 10px;
+                    alignment: start;
+                    if root.workspace && root.page == 0: VerticalLayout {
+                        spacing: 8px;
+                        HorizontalLayout {
+                            height: 32px; spacing: 12px; cross-axis-alignment: center;
+                            if !root.narrow: Caption { text: "ЦВЕТ"; }
+                            Swatches {
+                                width: min(292px, panel.width - (root.narrow ? 140px : 368px));
+                                paints: root.paints; selected: root.original ? -1 : root.paint;
+                                pick(i) => { root.repaint(i); }
+                            }
+                            if !root.narrow: Toggle { title: "Исходные цвета"; width: 184px; checked: root.original; activated => { root.original = !root.original; root.update-view(); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            Cmd { title: "Сброс"; width: 94px; icon: @image-url("../../../../design/3d-labs/icons/rotate-ccw.svg"); activated => { root.reset-view(); } }
+                        }
+                        Rule {}
+                        for row in (root.width < 1000px ? [0, 1] : [0]): HorizontalLayout {
+                            spacing: root.narrow ? 6px : 12px;
+                            for i in (root.width < 1000px ? (row == 0 ? [0, 1, 2] : [3, 4]) : [0, 1, 2, 3, 4]): Knob {
+                                title: ["Поворот", "Наклон", "Масштаб", "Освещение", "Отступ"][i];
+                                suffix: i < 2 ? "°" : "%";
+                                low: [-180, -90, 35, 0, 0][i]; high: [180, 90, 400, 100, 35][i];
+                                value: [root.yaw, root.pitch, root.zoom, root.light, root.margin][i];
+                                adjust(v) => {
+                                    if i == 0 { root.yaw = v; }
+                                    if i == 1 { root.pitch = v; }
+                                    if i == 2 { root.zoom = v; }
+                                    if i == 3 { root.light = v; }
+                                    if i == 4 { root.margin = v; }
+                                    root.update-view();
+                                }
+                            }
+                        }
+                        if root.narrow: Toggle { title: "Исходные цвета"; checked: root.original; activated => { root.original = !root.original; root.update-view(); } }
+                        if root.narrow: Toggle { title: "Миниатюры"; checked: root.thumbnails; activated => { root.toggle(0); } }
+                    }
+                    if !root.workspace && root.page == 0: VerticalLayout {
+                        spacing: root.editor ? 6px : 8px;
+                        HorizontalLayout { cross-axis-alignment: center;
+                            height: 30px;
+                            Label { text: root.narrow ? "Стиль" : "Стиль миниатюры"; font-weight: 700; font-size: root.narrow ? 16px : 18px; horizontal-stretch: 1; }
+                            Cmd { title: "Сброс"; width: 88px; icon: @image-url("../../../../design/3d-labs/icons/rotate-ccw.svg");
+                                activated => { root.reset-view(); } }
+                        }
+                        HorizontalLayout { cross-axis-alignment: center;
+                            height: 24px;
+                            Caption { text: "ЦВЕТ"; horizontal-stretch: 1; }
+                            Data { text: root.original ? "Исходные" : root.paints[root.paint].hex; color: root.original ? Theme.text : root.paints[root.paint].tint; font-size: 12px; }
+                        }
+                        Swatches {
+                            paints: root.paints; selected: root.original ? -1 : root.paint;
+                            pick(i) => { root.repaint(i); }
+                        }
+                        Toggle { title: "Исходные цвета"; checked: root.original; activated => { root.original = !root.original; root.update-view(); } }
+                        Rule {}
+                        Knob { dense: root.editor; title: "Поворот"; suffix: "°"; low: -180; high: 180; value: root.yaw; adjust(v) => { root.yaw = v; root.update-view(); } }
+                        Knob { dense: root.editor; title: "Наклон"; suffix: "°"; low: -90; high: 90; value: root.pitch; adjust(v) => { root.pitch = v; root.update-view(); } }
+                        Knob { dense: root.editor; title: "Масштаб"; low: 35; high: 400; value: root.zoom; adjust(v) => { root.zoom = v; root.update-view(); } }
+                        Knob { dense: root.editor; title: "Освещение"; value: root.light; adjust(v) => { root.light = v; root.update-view(); } }
+                        Knob { dense: root.editor; title: "Отступ"; high: 35; value: root.margin; adjust(v) => { root.margin = v; root.update-view(); } }
+                        Rule {}
+                        if root.editor: Toggle {
+                            title: "Быстрый просмотр"; checked: root.quick;
+                            activated => { root.toggle(1); }
+                        }
+                        if root.editor: HorizontalLayout {
+                            spacing: 4px; height: 28px;
+                            for k[i] in ["F4", "Пробел", "F8"]: Cmd {
+                                title: k; name: "Клавиша быстрого просмотра " + k;
+                                active: root.hotkey == i; background: self.active ? #262626 : transparent;
+                                horizontal-stretch: i == 1 ? 2 : 1;
+                                activated => { root.assign(i); }
+                            }
+                        }
+                        if root.editor: Rule {}
+                        Toggle { title: "Миниатюры"; checked: root.thumbnails; activated => { root.toggle(0); } }
+                        if !root.editor: Cmd { title: "Форматы  \{root.selected} / 17"; icon: @image-url("../../../../design/3d-labs/icons/layers.svg"); activated => { root.navigate(1); } }
+                        if root.editor: Hit {
+                            height: 30px;
+                            name: (root.formats-expanded ? "Свернуть" : "Раскрыть") + " форматы миниатюр, выбрано " + root.selected + " из 17";
+                            background: self.hot || root.formats-expanded ? #262626 : #d2ccbb0c;
+                            border-color: self.focused ? Theme.cyan : Theme.edge;
+                            animate background { duration: Theme.fast; }
+                            HorizontalLayout {
+                                padding-left: 9px; padding-right: 9px; spacing: 8px; cross-axis-alignment: center;
+                                Image { source: root.icons[1]; colorize: root.formats-expanded ? Theme.cyan : Theme.second; width: 14px; height: 14px; }
+                                Label { text: "Форматы"; horizontal-stretch: 1; }
+                                Data { text: root.selected + " / 17"; }
+                                Image {
+                                    width: 14px; height: 14px; colorize: Theme.cyan;
+                                    source: root.formats-expanded ? @image-url("../../../../design/3d-labs/icons/chevron-up.svg") : @image-url("../../../../design/3d-labs/icons/chevron-down.svg");
+                                }
+                            }
+                            activated => {
+                                if !root.formats-expanded {
+                                    root.collapsed-offset = scroll.content-y;
+                                    root.model-offset = -self.y + clamp(scroll.visible-height - 318px, 0px, 160px);
+                                } else {
+                                    root.model-offset = root.collapsed-offset;
+                                }
+                                root.position-list = true;
+                                root.formats-expanded = !root.formats-expanded;
+                            }
+                        }
+                    }
+                    if root.page == 1 || (root.editor && root.formats-expanded): VerticalLayout {
+                        spacing: 8px;
+                        if !root.editor: HorizontalLayout { cross-axis-alignment: center;
+                            Label { text: root.workspace ? "Форматы миниатюр" : "Форматы"; font-size: root.workspace ? 14px : 18px; font-weight: 700; horizontal-stretch: 1; }
+                            Cmd { title: "К стилю"; width: 104px; activated => { root.navigate(0); } }
+                        }
+                        Label { text: "Выберите форматы для миниатюр в Проводнике."; color: Theme.second; wrap: word-wrap; }
+                        Rectangle {
+                            height: 36px; border-radius: 4px; background: Theme.base; border-width: 1px;
+                            border-color: search.has-focus ? Theme.cyan : Theme.edge;
+                            Image { x: 10px; width: 14px; height: 14px; colorize: Theme.faint; source: @image-url("../../../../design/3d-labs/icons/search.svg"); }
+                            if root.query == "" && !search.has-focus: Data { text: "Поиск формата"; x: 32px; }
+                            search := TextInput { x: 32px; width: parent.width - 40px; color: Theme.text; font-family: Theme.mono; font-size: 12px; single-line: true; text <=> root.query; accessible-label: "Поиск формата"; vertical-alignment: center; }
+                        }
+                        HorizontalLayout { cross-axis-alignment: center;
+                            Data { text: "Выбрано  \{root.selected} / 17"; horizontal-stretch: 1; }
+                            Cmd { title: root.selected == 0 ? "Все" : "Снять все"; width: 108px; activated => { root.select-format(-1); } }
+                        }
+                        if root.formats.length == 0: Label { text: "Ничего не найдено"; }
+                        for f in root.formats: Hit {
+                            name: f.name; height: 31px; accessible-role: checkbox; accessible-checked: f.checked;
+                            background: self.hot ? #d2ccbb12 : transparent;
+                            HorizontalLayout { cross-axis-alignment: center;
+                                spacing: 8px; padding-left: 4px; padding-right: 4px;
+                                Rectangle { width: 16px; height: 16px; border-radius: 3px; border-width: 1px; border-color: f.checked ? Theme.cyan : Theme.faint;
+                                    if f.checked: Image { source: @image-url("../../../../design/3d-labs/icons/check.svg"); width: 12px; height: 12px; colorize: Theme.cyan; }
+                                }
+                                Label { text: f.name; horizontal-stretch: 1; }
+                                Data { text: f.ext; }
+                            }
+                            Rule { y: parent.height - 1px; }
+                            activated => { root.select-format(f.index); }
+                        }
+                    }
+                    if root.page == 2: VerticalLayout {
+                        spacing: 12px;
+                        if !root.workspace: Label { text: "Быстрый просмотр"; font-size: 18px; font-weight: 700; height: 32px; }
+                        Toggle { title: "Просмотр по удержанию"; checked: root.quick; activated => { root.toggle(1); } }
+                        Rule {}
+                        Caption { text: "КЛАВИША ПРОСМОТРА"; }
+                        for k[i] in ["F4", "Пробел", "F8"]: Cmd {
+                            title: k; active: root.hotkey == i; background: self.active ? #262626 : transparent;
+                            activated => { root.assign(i); }
+                        }
+                        Label { text: "Выбор клавиши включает просмотр в макете. Системные клавиши остаются свободны."; color: Theme.second; wrap: word-wrap; }
+                    }
+                    if root.page == 3: VerticalLayout {
+                        spacing: 12px;
+                        if !root.workspace && !root.widgets: Label { text: "История буфера"; font-size: 18px; font-weight: 700; height: 32px; }
+                        Toggle { title: "Сохранять историю"; checked: root.history; activated => { root.toggle(2); } }
+                        Rule {}
+                        if root.widgets: VerticalLayout {
+                            spacing: 9px;
+                            HorizontalLayout {
+                                height: 28px; cross-axis-alignment: center;
+                                Label { text: "Панель у края экрана"; font-size: 14px; font-weight: 600; horizontal-stretch: 1; }
+                                Cmd {
+                                    title: root.shelf-visible ? "Скрыть панель" : "Показать панель";
+                                    active: root.shelf-visible; width: 154px;
+                                    activated => { root.show-shelf(!root.shelf-visible); }
+                                }
+                            }
+                            HorizontalLayout {
+                                height: 28px; alignment: start; spacing: 6px;
+                                for side[i] in ["Справа", "Слева", "Сверху", "Снизу"]: Cmd {
+                                    width: 88px; title: side; active: root.shelf-edge == i;
+                                    background: self.active ? #262626 : self.hot ? #202020 : transparent;
+                                    activated => {
+                                        root.shelf-edge = i;
+                                        if root.shelf-visible { root.show-shelf(true); }
+                                    }
+                                }
+                            }
+                            Label {
+                                text: root.shelf-visible ? "Щёлкните по полоске или задержите на ней курсор на 0,4 с. Уведите курсор, чтобы свернуть." : "Панель с примерами работает без включения истории.";
+                                wrap: word-wrap; color: Theme.second;
+                            }
+                            Rule {}
+                        }
+                        Rectangle { height: root.widgets ? clamp(panel.height * 0.42 - 136px, 34px, 170px) : 48px;
+                            Image { source: root.icons[3]; width: root.widgets ? 32px : 24px; height: self.width; colorize: Theme.faint; y: root.widgets ? parent.height - self.height : (parent.height - self.height) / 2; }
+                        }
+                        Label { text: root.history ? "В истории пока пусто" : "История выключена"; font-weight: 700; horizontal-alignment: center; }
+                        Label { text: "В этом макете Wumo не читает и не записывает буфер обмена."; color: Theme.second; wrap: word-wrap; horizontal-alignment: center; }
+                    }
+                    if root.page == 4: VerticalLayout {
+                        spacing: 12px;
+                        if !root.workspace && !root.widgets: Label { text: "Общие параметры"; font-size: 18px; font-weight: 700; height: 32px; }
+                        Toggle { title: "Высокий контраст"; checked: root.contrast; activated => { root.contrast = !root.contrast; } }
+                        Toggle { title: "Убрать анимацию"; checked: root.still; activated => { root.still = !root.still; } }
+                        Rule {}
+                        Caption { text: "О ПРОГРАММЕ  //  WUMO 2.0"; }
+                        Label { text: "Настройки хранятся в памяти окна. Проводник, автозапуск и профиль Wumo 1.x не меняются."; wrap: word-wrap; color: Theme.second; }
+                        AboutSlint { height: 110px; }
+                    }
+                }
+            }
+        }
+
+        view := Rectangle {
+            visible: root.model-visible;
+            x: root.workspace ? root.work-x : root.compact ? root.pad : panel.x + panel.width + root.pad;
+            y: root.home ? root.top + root.features-h + root.gap : root.top;
+            height: root.home ? root.body-h - root.features-h - root.gap : root.workspace && root.dock-h > 0px ? root.body-h - root.dock-h - root.gap : root.body-h;
+            width: root.home ? root.thumb-w : root.workspace ? panel.width : root.width - root.column - 3 * root.pad - (root.widgets ? root.rail : 0px);
+            border-width: 1px; border-color: Theme.edge; border-radius: Theme.radius;
+            background: #0e0e0e;
+            if !root.home: HorizontalLayout { cross-axis-alignment: center;
+                height: 44px; y: 1px; x: 1px; width: view.width - 2px;
+                padding-left: 14px; padding-right: 14px; spacing: 9px;
+                Image { source: @image-url("../../../../design/3d-labs/icons/box.svg"); colorize: Theme.cyan; width: 16px; height: 16px; }
+                Label { text: "Миниатюра в Проводнике"; font-weight: 600; horizontal-stretch: 1; }
+                if !root.narrow: Data { text: "ОБРАЗЕЦ"; color: Theme.second; }
+            }
+            if !root.home: Rule { y: 44px; }
+            canvas := Rectangle {
+                x: 1px; y: root.home ? 1px : 45px; width: view.width - 2px; height: view.height - (root.home ? 2px : root.small ? 91px : 115px);
+                clip: true;
+                if root.frame.width > 0 && root.error == "": Image {
+                    source: root.frame; image-fit: contain; width: parent.width; height: parent.height;
+                }
+                if root.home && root.frame.width == 0: Data { text: root.error == "" ? "Загрузка…" : "Ошибка миниатюры"; horizontal-alignment: center; }
+                if !root.home && root.frame.width == 0 && root.error == "": VerticalLayout {
+                    alignment: center; spacing: 10px;
+                    Data { text: "Подготовка миниатюры…"; horizontal-alignment: center; }
+                }
+                if !root.home && root.error != "": VerticalLayout {
+                    padding: 18px; spacing: 12px; alignment: center;
+                    Label { text: "Миниатюра недоступна"; color: Theme.rose; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
+                    Label { text: root.error; wrap: word-wrap; horizontal-alignment: center; }
+                    HorizontalLayout { cross-axis-alignment: center;
+                        spacing: 6px; alignment: center;
+                        Cmd { title: "Повторить"; activated => { root.retry(); } }
+                    }
+                }
+                if view.visible && root.error == "" && root.frame.width > 0: FocusScope {
+                    accessible-role: image; accessible-label: "Образец миниатюры в Проводнике. Стрелки меняют ракурс, плюс и минус меняют масштаб";
+                    key-pressed(ev) => {
+                        if ev.text == Key.LeftArrow { root.camera(root.yaw - 5, root.pitch, root.zoom); return accept; }
+                        if ev.text == Key.RightArrow { root.camera(root.yaw + 5, root.pitch, root.zoom); return accept; }
+                        if ev.text == Key.UpArrow { root.camera(root.yaw, root.pitch + 5, root.zoom); return accept; }
+                        if ev.text == Key.DownArrow { root.camera(root.yaw, root.pitch - 5, root.zoom); return accept; }
+                        if ev.text == "+" || ev.text == "=" { root.camera(root.yaw,root.pitch,root.zoom + 10); return accept; }
+                        if ev.text == "-" { root.camera(root.yaw,root.pitch,root.zoom - 10); return accept; }
+                        if ev.text == Key.Home { root.camera(35,25,100); return accept; }
+                        return reject;
+                    }
+                    Rectangle { border-width: 1px; border-color: parent.has-focus ? Theme.cyan : transparent; }
+                    orbit := TouchArea {
+                        property <int> start-a; property <int> start-b;
+                        mouse-cursor: self.pressed ? grabbing : grab;
+                        pointer-event(ev) => {
+                            if ev.kind == PointerEventKind.down { self.start-a = root.yaw; self.start-b = root.pitch; parent.focus(); }
+                        }
+                        moved => {
+                            if self.pressed { root.camera(self.start-a + round((self.mouse-x - self.pressed-x) / 2px), self.start-b + round((self.mouse-y - self.pressed-y) / 2px),root.zoom); }
+                        }
+                        double-clicked => { root.camera(35,25,100); }
+                        scroll-event(ev) => {
+                            root.camera(root.yaw, root.pitch, root.zoom + (ev.delta-y > 0 ? 10 : -10)); return accept;
+                        }
+                    }
+                }
+            }
+            if !root.home && !root.small: Data {
+                y: canvas.y + canvas.height; height: 22px;
+                text: root.narrow || view.width < 520px ? "Тяните для смены ракурса" : "Тяните образец для смены ракурса  ·  Колесо меняет масштаб";
+                horizontal-alignment: center; color: Theme.faint;
+            }
+            if !root.home: Rule { y: parent.height - 45px; }
+            if !root.home: HorizontalLayout { cross-axis-alignment: center;
+                y: view.height - 44px; height: 44px; padding-left: 8px; padding-right: 8px; spacing: 5px;
+                Cmd { title: root.narrow ? "3D" : "3D-вид"; active: root.yaw == 35 && root.pitch == 25; activated => { root.camera(35,25,100); } }
+                Cmd { title: "Сверху"; active: root.pitch == 90; activated => { root.camera(0,90,100); } }
+                Cmd { title: "Спереди"; active: root.yaw == 0 && root.pitch == 0; activated => { root.camera(0,0,100); } }
+                if !root.narrow: Rectangle { horizontal-stretch: 1; }
+                if !root.narrow: Data { text: "\{root.zoom} %  "; color: Theme.text; }
+            }
+        }
+        HorizontalLayout { cross-axis-alignment: center;
+            x: root.workspace || root.widgets ? root.rail : 0px; width: root.width - self.x;
+            y: root.height - root.bottom; height: root.bottom; padding-left: root.pad; padding-right: root.pad; spacing: 8px;
+            Rectangle { width: 6px; height: 6px; border-radius: 3px; background: !root.separate-page && root.error != "" ? Theme.rose : (!root.separate-page && root.busy) || root.dirty ? Theme.amber : Theme.green; }
+            Data {
+                text: close.hot ? close.name : mini.hot ? mini.name : maxi.hot ? maxi.name : root.message != "" ? root.message
+                    : !root.separate-page && root.busy ? "Обновление…" : !root.separate-page && root.error != "" ? "Ошибка миниатюры"
+                    : root.dirty ? (root.narrow && (root.workspace || root.widgets) ? "Изменения только в окне" : "Есть изменения · только в этом окне") : "Прототип · настройки только в этом окне";
+                horizontal-stretch: 1;
+            }
+            if root.dirty: Cmd { title: "Отменить"; width: 106px; activated => { root.undo(); } }
+            if root.dirty: Cmd { title: "Применить"; width: 112px; active: true; activated => { root.apply(); } }
+        }
+    }
+}

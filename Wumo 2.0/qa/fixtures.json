@@ -1,0 +1,492 @@
+[
+  {
+    "Id": "stl-binary-color",
+    "Path": "Деталь с вырезом.STL",
+    "Format": ".STL",
+    "Bytes": 1284,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "DD5C620D611E237F7E2BCAF6C44E724ECFC30F5E1CECA4D62F942B57520DC0D2",
+    "Expected": "image",
+    "Facets": 24
+  },
+  {
+    "Id": "stl-ascii",
+    "Path": "triangle.stl",
+    "Format": ".stl",
+    "Bytes": 105,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "62C5854711DF52E77D3740ACE3836A853DF9BBB7A1081572262C2FF9FFC32398",
+    "Expected": "image",
+    "Facets": 1
+  },
+  {
+    "Id": "stl-empty",
+    "Path": "empty.stl",
+    "Format": ".stl",
+    "Bytes": 0,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "stl-truncated",
+    "Path": "truncated.stl",
+    "Format": ".stl",
+    "Bytes": 1283,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "A6C8C2C31AAAF3F9BA2B29F321EFA37789D4DEEF57D83D8D99260B40E538DADA",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "stl-degenerate",
+    "Path": "degenerate.stl",
+    "Format": ".stl",
+    "Bytes": 134,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "5D3E2982814967B2E5C3A93E25343D609B572BC8DA2CB1AEFC23E97D0DB94EE1",
+    "Expected": "error",
+    "Facets": 1
+  },
+  {
+    "Id": "ring-165904",
+    "Path": "ring.stl",
+    "Format": ".stl",
+    "Bytes": 8295284,
+    "Source": "RenderChecks.CheckRing(288,289,20,14)",
+    "Sha256": "02898F1CE1D8C401A7FFCD3F1D28E55BBA1699D152ACD75F506128939914437D",
+    "Expected": "image",
+    "Facets": 165904
+  },
+  {
+    "Id": "ring-1394400",
+    "Path": "cancel.stl",
+    "Format": ".stl",
+    "Bytes": 69720084,
+    "Source": "RenderChecks.CheckRing(840,850,120,140)",
+    "Sha256": "9A4AC89BAF93A8E60FD2FF5FB3CABB75A0E81AEA59E32C4ABA28082FA66EE479",
+    "Expected": "image",
+    "Facets": 1394400
+  },
+  {
+    "Id": "stl-over",
+    "Path": "over.stl",
+    "Format": ".stl",
+    "Bytes": 536870913,
+    "Source": "синтетика, нули",
+    "Sha256": "7C40FE5CE847740D0F0D0CDDE3949D6585804CDEC3AE61A15B923165699C8137",
+    "Expected": "InputLimit",
+    "Facets": null
+  },
+  {
+    "Id": "obj",
+    "Path": "triangle.obj",
+    "Format": ".obj",
+    "Bytes": 32,
+    "Source": "WorkerChecks.Triangle",
+    "Sha256": "69244B0E9EA7FE99D8845A10ADC8E413B96606635216764BF42953A533F951B9",
+    "Expected": "image",
+    "Facets": 1
+  },
+  {
+    "Id": "ply",
+    "Path": "triangle.ply",
+    "Format": ".ply",
+    "Bytes": 180,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "E6693990A0364E3677CAC62BA0CE2F998F059565D23A72C6C1B2D91E25B9AD81",
+    "Expected": "image",
+    "Facets": 1
+  },
+  {
+    "Id": "gltf",
+    "Path": "triangle.gltf",
+    "Format": ".gltf",
+    "Bytes": 414,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "8624CB0B336B57A397C5E499C2E6143B211B7B3F38DCAD837D6655113A2BE57C",
+    "Expected": "image",
+    "Facets": 1
+  },
+  {
+    "Id": "glb",
+    "Path": "triangle.glb",
+    "Format": ".glb",
+    "Bytes": 384,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "EA00AECC6F605D10C97AB127CB9F2A718FC78FA31C08E8FE67917BCA2257DA7A",
+    "Expected": "image",
+    "Facets": 1
+  },
+  {
+    "Id": "3mf",
+    "Path": "preview.3mf",
+    "Format": ".3mf",
+    "Bytes": 300,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "5864FFD73BEDB200BA58E943CDFA8C5C43B085BEAFBE4FA2E09D3EAA4C663ECC",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "fcstd",
+    "Path": "preview.fcstd",
+    "Format": ".fcstd",
+    "Bytes": 304,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "90E432E4BE2ED9AA001C87B6414C5130CF9584EBDD5D0631C1037E6367014BA6",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "fusion",
+    "Path": "preview.f3d",
+    "Format": ".f3d",
+    "Bytes": 340,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "BBF0CE87430516D69C06469963EC1420A94140EBC1FCC113B15DC61FE82D059A",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "fusion-nested",
+    "Path": "preview.f3z",
+    "Format": ".f3z",
+    "Bytes": 454,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "019B274723DAB30586A14521608AC329ACD40A33D95CB073033C415C2C1B598B",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "sldprt",
+    "Path": "preview.sldprt",
+    "Format": ".sldprt",
+    "Bytes": 179,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B08C53C6DD028ABA6C38A0CDE087E3F9830641BD429921701E2761EB369E96F9",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "sldasm",
+    "Path": "preview.sldasm",
+    "Format": ".sldasm",
+    "Bytes": 179,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B08C53C6DD028ABA6C38A0CDE087E3F9830641BD429921701E2761EB369E96F9",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "gcode",
+    "Path": "preview.gcode",
+    "Format": ".gcode",
+    "Bytes": 259,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "57CAFDA1714D584D7BCDC04B708B52EBBE0E6A2AB3148EFD14D57C13E6B58381",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "f3d-stp",
+    "Path": "cheese.stp",
+    "Format": ".stp",
+    "Bytes": 12554,
+    "Source": "F3D v4.0.1 testing/data/cheese.stp",
+    "Sha256": "BA8A36FCDB56C705C1165EF8CE8D1FF9FF292537FE9B71DEE7A645FC7C4FC4B4",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "f3d-step",
+    "Path": "cheese.step",
+    "Format": ".step",
+    "Bytes": 12554,
+    "Source": "F3D v4.0.1 testing/data/cheese.stp",
+    "Sha256": "BA8A36FCDB56C705C1165EF8CE8D1FF9FF292537FE9B71DEE7A645FC7C4FC4B4",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "f3d-igs",
+    "Path": "cheese.igs",
+    "Format": ".igs",
+    "Bytes": 35073,
+    "Source": "F3D v4.0.1 testing/data/cheese.igs",
+    "Sha256": "D2368C0BC5CD557B3FCE4419C3F76E8FB26B9CD94FFDBB6964BBA329CE1193EC",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "f3d-iges",
+    "Path": "cheese.iges",
+    "Format": ".iges",
+    "Bytes": 35073,
+    "Source": "F3D v4.0.1 testing/data/cheese.igs",
+    "Sha256": "D2368C0BC5CD557B3FCE4419C3F76E8FB26B9CD94FFDBB6964BBA329CE1193EC",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "f3d-fbx",
+    "Path": "phong_cube.fbx",
+    "Format": ".fbx",
+    "Bytes": 17084,
+    "Source": "F3D v4.0.1 testing/data/phong_cube.fbx",
+    "Sha256": "49BB59603B077C726CED3C3250B8EA88CAF447442EC4C371288987AB3DC4A0CA",
+    "Expected": "image",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-obj",
+    "Path": "invalid.obj",
+    "Format": ".obj",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-3mf",
+    "Path": "invalid.3mf",
+    "Format": ".3mf",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-ply",
+    "Path": "invalid.ply",
+    "Format": ".ply",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-f3d",
+    "Path": "invalid.f3d",
+    "Format": ".f3d",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-f3z",
+    "Path": "invalid.f3z",
+    "Format": ".f3z",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-step",
+    "Path": "invalid.step",
+    "Format": ".step",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-stp",
+    "Path": "invalid.stp",
+    "Format": ".stp",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-iges",
+    "Path": "invalid.iges",
+    "Format": ".iges",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-igs",
+    "Path": "invalid.igs",
+    "Format": ".igs",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-glb",
+    "Path": "invalid.glb",
+    "Format": ".glb",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-gltf",
+    "Path": "invalid.gltf",
+    "Format": ".gltf",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-fbx",
+    "Path": "invalid.fbx",
+    "Format": ".fbx",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-fcstd",
+    "Path": "invalid.fcstd",
+    "Format": ".fcstd",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-gcode",
+    "Path": "invalid.gcode",
+    "Format": ".gcode",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-sldprt",
+    "Path": "invalid.sldprt",
+    "Format": ".sldprt",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "invalid-sldasm",
+    "Path": "invalid.sldasm",
+    "Format": ".sldasm",
+    "Bytes": 8,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B66D4DD8F50208EB391A27D4B96E9B86BF8B3E042DED66C2EA95B9CC167B8781",
+    "Expected": "error",
+    "Facets": null
+  },
+  {
+    "Id": "history-ansi-1251",
+    "Path": "history-ansi-1251.bin",
+    "Format": ".bin",
+    "Bytes": 16,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "E3B924A0856CD4954A8CDB6B1A10455950BF4E189DBBAFF3E256B4CFA41124AA",
+    "Expected": "history",
+    "Facets": null
+  },
+  {
+    "Id": "history-long",
+    "Path": "history-long.bin",
+    "Format": ".bin",
+    "Bytes": 562,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "89518197A1C18AD594245F71F81A832324A899D6233102D7B3DEEC82D37AE0B0",
+    "Expected": "history",
+    "Facets": null
+  },
+  {
+    "Id": "history-url",
+    "Path": "history-url.bin",
+    "Format": ".bin",
+    "Bytes": 28,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "DDA654BB61800C11365BE80D5D93E7D4458E90EA18424E478B464E8CEE75CC9D",
+    "Expected": "history",
+    "Facets": null
+  },
+  {
+    "Id": "history-rtf",
+    "Path": "history-rtf.bin",
+    "Format": ".bin",
+    "Bytes": 27,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "B922B7E9FA2FD6F507F79DAC5E06D2136077BB8E51D7BABB9D456E3324335009",
+    "Expected": "history",
+    "Facets": null
+  },
+  {
+    "Id": "history-html",
+    "Path": "history-html.bin",
+    "Format": ".bin",
+    "Bytes": 37,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "E18D0375286DF460BE6200E29CD9EE05214F6A5EEED68B3F3ECC97624DB56409",
+    "Expected": "history",
+    "Facets": null
+  },
+  {
+    "Id": "history-dibv5",
+    "Path": "history-dibv5.bin",
+    "Format": ".bin",
+    "Bytes": 33177724,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "DA29DA582377E0991836907C6BD52E4FB7B3946B247C93B9B622823906EBE559",
+    "Expected": "history",
+    "Facets": null
+  },
+  {
+    "Id": "history-paths",
+    "Path": "history-paths.bin",
+    "Format": ".bin",
+    "Bytes": 278922,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "7EB2A99EBAE5107A3DAB1740BE3EC55E33C67E4295A053B77901C1E28D9E3B2E",
+    "Expected": "history",
+    "Facets": null
+  },
+  {
+    "Id": "history-virtual",
+    "Path": "history-virtual.bin",
+    "Format": ".bin",
+    "Bytes": 87,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "91EA265EEA4D8F127B7DBEE1F20155BE91064C5621C6B97FE867F49AD6E04E0C",
+    "Expected": "history",
+    "Facets": null
+  },
+  {
+    "Id": "history-batches",
+    "Path": "history-batches.bin",
+    "Format": ".bin",
+    "Bytes": 83,
+    "Source": "синтетика Wumo M0",
+    "Sha256": "45CDF01749241CC0E29FEF078D990EBBDC62E05E285A4B1F716F1C2D4D3D99C2",
+    "Expected": "history",
+    "Facets": null
+  }
+]

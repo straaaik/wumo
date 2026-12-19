@@ -1,0 +1,3 @@
+# Сохраняем контрольные суммы тестовых моделей при клонировании на Windows.
+qa/models/* -text
+crates/wumo-preview/src/demo.stl -text

@@ -1,0 +1,11 @@
+[package]
+name = "wumo-clipboard"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+wumo-core = { path = "../wumo-core" }
+
+[dev-dependencies]
+wumo-win = { path = "../wumo-win", features = ["test-dpapi"] }

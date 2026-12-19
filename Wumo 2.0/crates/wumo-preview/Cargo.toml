@@ -1,0 +1,30 @@
+[package]
+name = "wumo-preview"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = ["model-files"]
+# Чтение по пути нужно стендам и отдельно быстрому просмотру. Окно настроек собирается без него.
+model-files = ["wumo-win/local-models"]
+
+[[example]]
+name = "check"
+required-features = ["model-files"]
+
+[[example]]
+name = "measure"
+required-features = ["model-files"]
+
+[[example]]
+name = "containers"
+required-features = ["model-files"]
+
+[dependencies]
+wumo-core = { path = "../wumo-core" }
+wumo-win = { path = "../wumo-win" }
+png.workspace = true
+
+[dev-dependencies]
+wumo-win = { path = "../wumo-win", features = ["test-job"] }

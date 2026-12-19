@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D Labs · Эталоны интерфейса</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="viewer.css">
+  <script defer src="viewer-data.js"></script>
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+<main id="viewer">
+  <header>
+    <div class="brand">
+      <div class="lights">
+        <button id="overview" class="led red" aria-label="Закрыть снимок и показать все" title="Все снимки"></button>
+        <button id="fold" class="led yellow" aria-label="Свернуть список" title="Свернуть список"></button>
+        <button id="expand" class="led green" aria-label="Развернуть" title="Развернуть"></button>
+      </div>
+      <strong>3D LABS</strong><span class="slash">//</span><span id="heading">Эталоны</span>
+    </div>
+    <div class="tools">
+      <button class="cmd" id="colors">Палитра</button>
+      <button class="cmd" id="prompt">Мастер-промт</button>
+      <button class="cmd" id="copy">Скопировать промт</button>
+    </div>
+  </header>
+  <section id="workspace">
+    <nav id="list" aria-label="Снимки интерфейса">
+<h2>Рабочие экраны</h2>
+<button class="item" data-id="full-orders" data-desc="Компактная таблица, группа показателей, поиск и статусы."><small>01</small><span>Заказы</span></button>
+<button class="item" data-id="full-products" data-desc="Каталог с данными, колонка действий, остатки и сортировка."><small>02</small><span>Товары</span></button>
+<button class="item" data-id="full-calculator" data-desc="Тёмный проект, редактируемые величины, бумажный итог."><small>03</small><span>Калькулятор</span></button>
+<h2>Окна и формы</h2>
+<button class="item" data-id="new-order" data-desc="Большая форма с разделами слева и сводкой справа."><small>04</small><span>Новый заказ</span></button>
+<button class="item" data-id="dropdown-order" data-desc="Выбор значения, каталог и расчёт в общем контексте."><small>05</small><span>Список в форме</span></button>
+<button class="item" data-id="order-finance" data-desc="Чек рядом с редактируемыми величинами и командой завершения."><small>06</small><span>Финансы и оплата</span></button>
+<button class="item" data-id="order-dates" data-desc="Работа с датой и состоянием заказа."><small>07</small><span>Сроки и статус</span></button>
+<button class="item" data-id="order-client" data-desc="Поля и выбор способа связи."><small>08</small><span>Клиент и канал</span></button>
+<button class="item" data-id="goal" data-desc="Короткий диалог, быстрые значения и нижняя команда."><small>09</small><span>Финансовая цель</span></button>
+<button class="item" data-id="profiles" data-desc="Общая модальная оболочка, варианты и поля."><small>10</small><span>Профили</span></button>
+<h2>Детали и состояния</h2>
+<button class="item" data-id="order-row" data-desc="Открытая строка с редактором, соседние строки приглушены."><small>11</small><span>Строка заказа</span></button>
+<button class="item" data-id="expanded-product" data-desc="Редактор внутри таблицы и группировка полей."><small>12</small><span>Строка товара</span></button>
+<button class="item" data-id="flip" data-desc="Уточнение чисел после переворота первого показателя."><small>13</small><span>Оборот карточки</span></button>
+<button class="item" data-id="orders" data-desc="Сохранены заголовки таблицы, иконка и подсказка."><small>14</small><span>Пустой список</span></button>
+<h2>Адаптация и загрузка</h2>
+<button class="item" data-id="calc-compact" data-desc="Вариант по ширине 1100, последовательность секций."><small>15</small><span>Узкий калькулятор</span></button>
+<button class="item" data-id="new-order-narrow" data-desc="Вариант по ширине 980, прокрутка внутри окна."><small>16</small><span>Узкая форма</span></button>
+<button class="item" data-id="list-products" data-desc="Временная панель с заполнением слова по прогрессу."><small>17</small><span>Загрузка</span></button>
+    </nav>
+    <div id="preview">
+      <div class="strip">
+        <div class="tools">
+          <button class="cmd" id="prev" title="Предыдущий снимок (←)" aria-label="Предыдущий снимок">←</button>
+          <span id="counter"></span>
+          <button class="cmd" id="next" title="Следующий снимок (→)" aria-label="Следующий снимок">→</button>
+        </div>
+        <div class="tools">
+          <button class="cmd" id="gridButton">Все снимки</button>
+          <button class="cmd" id="zoom">Масштаб 1:1</button>
+          <a class="cmd" id="png" target="_blank" rel="noopener">Открыть PNG</a>
+        </div>
+      </div>
+      <div id="scroll" tabindex="0" aria-label="Область просмотра">
+        <img id="image" alt="">
+        <div id="grid" hidden></div>
+      </div>
+    </div>
+  </section>
+  <footer>
+    <span id="description" aria-live="polite"></span>
+    <span id="resolution"></span>
+  </footer>
+</main>
+<dialog id="dialog" aria-labelledby="modalHeading">
+  <header>
+    <div class="brand">
+      <button autofocus class="led close" aria-label="Закрыть" title="Закрыть (Esc)"></button>
+      <span id="modalHeading"></span>
+    </div>
+    <span id="info"></span>
+  </header>
+  <div id="content">
+    <div id="swatches" hidden></div>
+    <textarea readonly spellcheck="false" id="text" aria-label="Полный текст мастер-промта"></textarea>
+  </div>
+  <footer>
+    <span id="tip"></span>
+    <button class="cmd" id="copyInside">Скопировать промт</button>
+  </footer>
+</dialog>
+<noscript>Для просмотра откройте папку screens и файл MASTER-PROMPT.md.</noscript>
+</body>
+</html>

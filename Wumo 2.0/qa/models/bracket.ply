@@ -1,0 +1,39 @@
+ply
+format ascii 1.0
+comment Wumo QA - 6 x 5 x 2
+element vertex 16
+property float x
+property float y
+property float z
+property uchar red
+property uchar green
+property uchar blue
+element face 10
+property list uchar int vertex_indices
+end_header
+0 0 0 240 154 70
+6 0 0 240 154 70
+6 5 0 240 154 70
+4 5 0 240 154 70
+4 2 0 240 154 70
+2 2 0 240 154 70
+2 5 0 240 154 70
+0 5 0 240 154 70
+0 0 2 240 154 70
+6 0 2 240 154 70
+6 5 2 240 154 70
+4 5 2 240 154 70
+4 2 2 240 154 70
+2 2 2 240 154 70
+2 5 2 240 154 70
+0 5 2 240 154 70
+8 7 6 5 4 3 2 1 0
+8 8 9 10 11 12 13 14 15
+4 0 1 9 8
+4 1 2 10 9
+4 2 3 11 10
+4 3 4 12 11
+4 4 5 13 12
+4 5 6 14 13
+4 6 7 15 14
+4 7 0 8 15

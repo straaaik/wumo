@@ -1,0 +1,17 @@
+[package]
+name = "wumo-slint"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+[dependencies]
+raw-window-handle = "=0.6.2"
+wumo-preview = { path = "../../crates/wumo-preview", default-features = false }
+slint = { version = "=1.19.1", default-features = false, features = ["std","backend-winit","renderer-software","compat-1-2","raw-window-handle-06","unstable-winit-030"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = 1

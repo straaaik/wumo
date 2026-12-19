@@ -1,0 +1,28 @@
+[package]
+name = "wumo-win"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+compound = ["dep:windows"]
+test-compound = ["compound"]
+local-models = []
+test-job = ["windows-sys/Win32_System_ProcessStatus", "windows-sys/Win32_Security_Isolation", "windows-sys/Win32_Security_Authorization", "windows-sys/Win32_System_WindowsProgramming"]
+test-dpapi = ["windows-sys/Win32_Security_Cryptography"]
+
+[dependencies]
+windows = { version = "=0.62.2", optional = true, features = [
+  "Win32_Foundation", "Win32_System_Com_StructuredStorage"
+] }
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Threading",
+  "Win32_System_IO", "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Accessibility", "Win32_Graphics_Gdi", "Win32_UI_HiDpi"
+] }
+
+[dev-dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader"
+] }

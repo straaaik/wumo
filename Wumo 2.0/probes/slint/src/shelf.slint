@@ -1,0 +1,104 @@
+import { Theme, Label, Caption, Data, Cmd, Hit } from "controls.slint";
+
+component Example inherits Rectangle {
+    in property <int> kind;
+    in property <bool> vertical;
+    border-radius: Theme.radius;
+    max-height: 4096px; max-width: 4096px;
+    border-width: 1px;
+    border-color: Theme.edge;
+    background: Theme.panel;
+    HorizontalLayout {
+        padding-left: 10px; padding-right: 10px; spacing: 9px;
+        cross-axis-alignment: center;
+        Image {
+            source: [@image-url("../../../../design/3d-labs/icons/box.svg"),
+                @image-url("../../../../design/3d-labs/icons/file-text.svg"),
+                @image-url("../../../../design/3d-labs/icons/image.svg")][root.kind];
+            width: 19px; height: 19px;
+            colorize: [Theme.cyan, Theme.amber, Theme.green][root.kind];
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 5px; alignment: center;
+            Label {
+                font-weight: 600;
+                text: ["Корпус.stl", "Слой 0,2 мм", "Вид сверху.png"][root.kind];
+            }
+            Data { text: ["Файл · 84 КиБ", "Текст", "512 × 512"][root.kind]; }
+        }
+        if root.vertical: Data { text: "0" + (root.kind + 1); color: Theme.faint; }
+    }
+}
+
+export component EdgeShelf inherits Window {
+    in property <string> caption;
+    in property <bool> vertical;
+    in property <bool> expanded;
+    in-out property <bool> pinned;
+    in-out property <bool> contrast <=> Theme.contrast;
+    in-out property <bool> still <=> Theme.still;
+    callback expand;
+    callback pin;
+    title: caption;
+    no-frame: true;
+    always-on-top: true;
+    min-width: 1px; min-height: 1px;
+    max-width: 4096px; max-height: 4096px;
+    resize-border-width: 0px;
+    preferred-width: 26px; preferred-height: 116px;
+    default-font-family: "Inter";
+    background: Theme.base;
+    Rectangle {
+        width: 100%; height: 100%;
+        border-width: 1px; border-color: Theme.edge;
+        clip: true;
+        if !root.expanded: Hit {
+            name: "Открыть панель буфера обмена";
+            background: self.hot ? #203035 : Theme.panel;
+            border-color: self.hot ? Theme.cyan : Theme.edge;
+            animate background, border-color { duration: Theme.fast; }
+            activated => { root.expand(); }
+            Image {
+                width: 15px; height: 15px; colorize: Theme.cyan;
+                source: @image-url("../../../../design/3d-labs/icons/clipboard.svg");
+            }
+            for n in [0,1]: Rectangle {
+                width: root.vertical ? 2px : 24px; height: root.vertical ? 24px : 2px;
+                x: root.vertical ? (parent.width - self.width)/2 : n == 0 ? 14px : parent.width - 38px;
+                y: root.vertical ? (n == 0 ? 14px : parent.height - 38px) : (parent.height - self.height)/2;
+                border-radius: 1px; background: Theme.cyan;
+            }
+        }
+        if root.expanded: Rectangle {
+            width: 100%; height: 100%;
+            clip: true;
+            property <bool> shown: false;
+            init => { self.shown = true; }
+            opacity: shown || root.still ? 1 : 0;
+            animate opacity { duration: root.still ? 0ms : 180ms; easing: cubic-bezier(0.16,1,0.3,1); }
+            VerticalLayout {
+                padding: 12px; spacing: 9px;
+                HorizontalLayout {
+                    height: 28px; spacing: 7px; cross-axis-alignment: center;
+                    Image { source: @image-url("../../../../design/3d-labs/icons/clipboard.svg"); width: 15px; height: 15px; colorize: Theme.cyan; }
+                    Label { text: "Буфер обмена"; font-weight: 600; font-size: 14px; horizontal-stretch: 1; }
+                    Cmd { title: root.pinned ? "Открепить" : "Закрепить"; active: root.pinned; width: 108px; activated => { root.pin(); } }
+                }
+                if root.vertical: VerticalLayout {
+                    spacing: 7px;
+                    for i in [0,1,2]: Example { kind: i; vertical: true; vertical-stretch: 1; }
+                }
+                if !root.vertical: HorizontalLayout {
+                    spacing: 7px;
+                    for i in [0,1,2]: Example { kind: i; horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    height: 16px;
+                    Caption { text: "ПРИМЕРЫ  //  03"; color: Theme.second; }
+                    Data { text: root.pinned ? "Закреплено" : "Автосворачивание"; horizontal-alignment: right; color: root.pinned ? Theme.cyan : Theme.second; }
+                }
+            }
+        }
+    }
+}

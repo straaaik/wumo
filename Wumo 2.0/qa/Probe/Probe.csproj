@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Доступ к internal DesktopMeshPreview дан только этой сборке в Core 1.1.0.
+         Проба запускается в собственной папке, отдельно от штатных WorkerChecks. -->
+    <AssemblyName>PixelThumbs.WorkerChecks</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="PixelThumbs.Core" HintPath="$(Baseline)/PixelThumbs.Core.dll" />
+  </ItemGroup>
+</Project>
